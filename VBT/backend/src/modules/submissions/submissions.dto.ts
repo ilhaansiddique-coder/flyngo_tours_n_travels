@@ -1,4 +1,5 @@
-import { IsEmail, IsIn, IsNotEmpty, IsNumberString, IsOptional, IsString, MaxLength } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsEmail, IsIn, IsNotEmpty, IsNumberString, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 
 export class SubscribeDto {
   @IsEmail()
@@ -29,6 +30,12 @@ export class ContactDto {
 }
 
 export class DonationDto {
+  @Transform(({ value }) => typeof value === 'string' ? value.trim().toUpperCase() || undefined : value)
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Z0-9][A-Z0-9-]{2,63}$/, { message: 'Please enter a valid member ID, for example VBT-A1B2C3' })
+  memberId?: string;
+
   @IsOptional()
   @IsString()
   name?: string;
@@ -44,6 +51,55 @@ export class DonationDto {
   @IsString()
   @IsIn(['REGULAR', 'ZAKAT', 'QURBANI', 'MEMBERSHIP'])
   type?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  fundId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  activityId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  feeCovered?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  paymentCategory?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  paymentChannel?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  accountNumberPaidTo?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  senderAccount?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  paymentTrxId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  paidAt?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(6_000_000)
+  receipt?: string;
 }
 
 export class ApplicationDto {

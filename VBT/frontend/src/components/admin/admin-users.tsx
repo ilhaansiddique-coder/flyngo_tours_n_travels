@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, Pencil as PencilIcon, Plus, Search, Trash2, X } from 'lucide-react';
+import { Loader2, Lock, Pencil as PencilIcon, Plus, Search, Trash2, X } from 'lucide-react';
 import { PasswordInput } from '@/components/password-input';
 import { adminFetch } from '@/lib/admin-api';
 import { cn } from '@/lib/utils';
@@ -30,11 +30,18 @@ interface UserForm {
   password: string;
 }
 
+interface AdminMe {
+  id: string;
+  email: string;
+  role: string;
+}
+
 const EMPTY: UserForm = { name: '', email: '', phone: '', role: 'USER', password: '' };
 
 export function AdminUsers() {
   const [search, setSearch] = useState('');
   const [list, setList] = useState<ListResponse>({ items: [], total: 0, page: 1, pageSize: 50 });
+  const [me, setMe] = useState<AdminMe | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<UserForm | null>(null);
@@ -45,8 +52,11 @@ export function AdminUsers() {
   const load = useCallback(() => {
     setLoading(true);
     setError('');
-    adminFetch<ListResponse>('/admin/users')
-      .then(setList)
+    Promise.all([adminFetch<ListResponse>('/admin/users'), adminFetch<AdminMe>('/admin/me')])
+      .then(([usersRes, meRes]) => {
+        setList(usersRes);
+        setMe(meRes);
+      })
       .catch((e) => setError((e as Error).message))
       .finally(() => setLoading(false));
   }, []);
@@ -55,9 +65,13 @@ export function AdminUsers() {
     load();
   }, [load]);
 
+  const isSuperAdmin = me?.role === 'SUPER_ADMIN';
+
   const filtered = search
     ? list.items.filter((u) =>
-        [u.name, u.email, u.phone || ''].some((s) => s.toLowerCase().includes(search.toLowerCase())),
+        [u.name, u.email, u.phone || '', u.role].some((s) =>
+          s.toLowerCase().includes(search.toLowerCase()),
+        ),
       )
     : list.items;
 
@@ -77,7 +91,7 @@ export function AdminUsers() {
     setError('');
     const payload = {
       name: editing.name,
-      email: editing.email,
+      email: editing.email || undefined,
       phone: editing.phone || undefined,
       role: editing.role,
       ...(editing.password ? { password: editing.password } : {}),
@@ -99,8 +113,9 @@ export function AdminUsers() {
   };
 
   const remove = async (u: UserRow) => {
-    if (!window.confirm(`Delete user "${u.email}"?`)) return;
+    if (!window.confirm(`Delete user "${u.email || u.phone}"?`)) return;
     setBusyId(u.id);
+    setError('');
     try {
       await adminFetch(`/admin/users/${u.id}`, { method: 'DELETE' });
       load();
@@ -118,16 +133,18 @@ export function AdminUsers() {
     <div>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold">Users</h1>
+          <h1 className="text-2xl font-bold">Users &amp; Admin Accounts</h1>
           <p className="mt-1 text-sm text-[var(--color-ink-soft)]">
-            Accounts that can sign in on the website and track memberships.
+            {isSuperAdmin
+              ? 'Super Admin can create and manage all members, Admins, and Super Admins.'
+              : 'Accounts that can sign in on the website and track memberships.'}
           </p>
         </div>
         <button
           onClick={startCreate}
           className="inline-flex items-center gap-2 rounded-xl bg-[var(--color-primary)] px-5 py-2.5 text-sm font-bold text-white hover:bg-[var(--color-primary-dark)]"
         >
-          <Plus size={16} /> New user
+          <Plus size={16} /> {isSuperAdmin ? 'New user / admin' : 'New user'}
         </button>
       </div>
 
@@ -162,29 +179,69 @@ export function AdminUsers() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((u) => (
-                  <tr key={u.id} className="border-b border-black/5 last:border-0 hover:bg-[var(--color-mist)]/60">
-                    <td className="px-4 py-3 font-semibold">{u.name}</td>
-                    <td className="px-4 py-3 text-[var(--color-ink-soft)]">{u.email}</td>
-                    <td className="px-4 py-3 text-[var(--color-ink-soft)]">{u.phone || '—'}</td>
-                    <td className="px-4 py-3">
-                      <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-bold', u.role === 'ADMIN' ? 'bg-[var(--color-royal-light)] text-[var(--color-royal)]' : 'bg-[var(--color-primary-light)] text-[var(--color-primary-dark)]')}>
-                        {u.role}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-[var(--color-ink-muted)]">{new Date(u.createdAt).toLocaleDateString()}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex justify-end gap-1.5">
-                        <button onClick={() => startEdit(u)} className="rounded-lg bg-[var(--color-mist)] p-2 text-[var(--color-ink-soft)] hover:text-[var(--color-royal)]" title="Edit">
-                          <PencilIcon size={15} />
-                        </button>
-                        <button onClick={() => remove(u)} disabled={busyId === u.id} className="rounded-lg bg-[var(--color-crimson-light)] p-2 text-[var(--color-crimson)] hover:bg-[var(--color-crimson)] hover:text-white" title="Delete">
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {filtered.map((u) => {
+                  const targetIsSuperAdmin = u.role === 'SUPER_ADMIN';
+                  const isSelf =
+                    Boolean(me?.email && u.email && me.email.toLowerCase() === u.email.toLowerCase());
+                  const canEdit = isSuperAdmin || !targetIsSuperAdmin;
+                  const canDelete = (isSuperAdmin || !targetIsSuperAdmin) && !isSelf;
+
+                  return (
+                    <tr key={u.id} className="border-b border-black/5 last:border-0 hover:bg-[var(--color-mist)]/60">
+                      <td className="px-4 py-3 font-semibold">{u.name}</td>
+                      <td className="px-4 py-3 text-[var(--color-ink-soft)]">{u.email || '—'}</td>
+                      <td className="px-4 py-3 text-[var(--color-ink-soft)]">{u.phone || '—'}</td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={cn(
+                            'rounded-full px-2.5 py-0.5 text-xs font-bold',
+                            u.role === 'SUPER_ADMIN'
+                              ? 'bg-[#fef3d6] text-[#9a6300]'
+                              : u.role === 'ADMIN'
+                                ? 'bg-[var(--color-royal-light)] text-[var(--color-royal)]'
+                                : 'bg-[var(--color-primary-light)] text-[var(--color-primary-dark)]',
+                          )}
+                        >
+                          {u.role}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-[var(--color-ink-muted)]">
+                        {new Date(u.createdAt).toLocaleDateString()}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {targetIsSuperAdmin && !isSuperAdmin ? (
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-[var(--color-mist)] px-2.5 py-1 text-xs font-semibold text-[var(--color-ink-muted)]">
+                              <Lock size={12} /> Protected
+                            </span>
+                          ) : (
+                            <>
+                              {canEdit ? (
+                                <button
+                                  onClick={() => startEdit(u)}
+                                  className="rounded-lg bg-[var(--color-mist)] p-2 text-[var(--color-ink-soft)] hover:text-[var(--color-royal)]"
+                                  title="Edit"
+                                >
+                                  <PencilIcon size={15} />
+                                </button>
+                              ) : null}
+                              {canDelete ? (
+                                <button
+                                  onClick={() => remove(u)}
+                                  disabled={busyId === u.id}
+                                  className="rounded-lg bg-[var(--color-crimson-light)] p-2 text-[var(--color-crimson)] hover:bg-[var(--color-crimson)] hover:text-white"
+                                  title="Delete"
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+                              ) : null}
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
                 {filtered.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-4 py-12 text-center text-sm text-[var(--color-ink-muted)]">
@@ -201,7 +258,7 @@ export function AdminUsers() {
 
       {editing ? (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 backdrop-blur-sm">
-          <div className="mt-6 w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
+          <div className="mt-6 w-full max-w-2xl rounded-2xl bg-white p-6 shadow-2xl sm:p-8">
             <div className="flex items-center justify-between">
               <h2 className="text-xl font-bold">{editId ? 'Edit user' : 'New user'}</h2>
               <button onClick={() => setEditing(null)} className="rounded-lg bg-[var(--color-mist)] p-2 text-[var(--color-ink-soft)]">
@@ -210,16 +267,37 @@ export function AdminUsers() {
             </div>
             <div className="mt-5 space-y-4">
               <Field label="Name" value={editing.name} onChange={(v) => set('name', v)} required />
-              <Field label="Email (optional)" value={editing.email} onChange={(v) => set('email', v)} type="email" />
+              <Field
+                label={editing.role === 'ADMIN' || editing.role === 'SUPER_ADMIN' ? 'Email (required for Admin)' : 'Email (optional)'}
+                value={editing.email}
+                onChange={(v) => set('email', v)}
+                type="email"
+                required={editing.role === 'ADMIN' || editing.role === 'SUPER_ADMIN'}
+              />
               <Field label="Phone" value={editing.phone} onChange={(v) => set('phone', v)} required />
               <label className="block text-sm font-semibold">
                 Role
-                <select value={editing.role} onChange={(e) => set('role', e.target.value)} className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal outline-none focus:ring-2 focus:ring-[var(--color-primary-light)]">
+                <select
+                  value={editing.role}
+                  onChange={(e) => set('role', e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal outline-none focus:ring-2 focus:ring-[var(--color-primary-light)]"
+                >
                   <option value="USER">USER</option>
-                  <option value="ADMIN">ADMIN</option>
+                  {isSuperAdmin ? (
+                    <>
+                      <option value="ADMIN">ADMIN</option>
+                      <option value="SUPER_ADMIN">SUPER_ADMIN</option>
+                    </>
+                  ) : null}
                 </select>
               </label>
-              <Field label={editId ? 'Reset password (leave blank to keep)' : 'Password'} value={editing.password} onChange={(v) => set('password', v)} type="password" placeholder="min 6 characters" />
+              <Field
+                label={editId ? 'Reset password (leave blank to keep)' : 'Password'}
+                value={editing.password}
+                onChange={(v) => set('password', v)}
+                type="password"
+                placeholder="min 6 characters"
+              />
             </div>
             <div className="mt-6 flex justify-end gap-2">
               <button onClick={() => setEditing(null)} className="rounded-xl border border-black/10 px-5 py-2.5 text-sm font-semibold text-[var(--color-ink-soft)]">
@@ -227,7 +305,13 @@ export function AdminUsers() {
               </button>
               <button
                 onClick={save}
-                disabled={saving || !editing.name || !editing.phone || (!editId && !editing.password)}
+                disabled={
+                  saving ||
+                  !editing.name ||
+                  !editing.phone ||
+                  (!editId && !editing.password) ||
+                  ((editing.role === 'ADMIN' || editing.role === 'SUPER_ADMIN') && !editing.email)
+                }
                 className="inline-flex items-center gap-2 rounded-xl bg-[var(--color-primary)] px-5 py-2.5 text-sm font-bold text-white hover:bg-[var(--color-primary-dark)] disabled:opacity-60"
               >
                 {saving ? <Loader2 size={15} className="animate-spin" /> : null} Save
@@ -245,15 +329,15 @@ function Field({
   value,
   onChange,
   type = 'text',
-  placeholder,
   required,
+  placeholder,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   type?: string;
-  placeholder?: string;
   required?: boolean;
+  placeholder?: string;
 }) {
   return (
     <label className="block text-sm font-semibold">
@@ -261,17 +345,17 @@ function Field({
       {type === 'password' ? (
         <PasswordInput
           value={value}
-          required={required}
           onChange={(e) => onChange(e.target.value)}
+          required={required}
           placeholder={placeholder}
           className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal outline-none focus:ring-2 focus:ring-[var(--color-primary-light)]"
         />
       ) : (
         <input
-          value={value}
-          required={required}
           type={type}
+          value={value}
           onChange={(e) => onChange(e.target.value)}
+          required={required}
           placeholder={placeholder}
           className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal outline-none focus:ring-2 focus:ring-[var(--color-primary-light)]"
         />

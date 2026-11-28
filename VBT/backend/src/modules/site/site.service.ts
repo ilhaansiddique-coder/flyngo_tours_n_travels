@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { ProductType } from '@prisma/client';
+import { DEFAULT_PAYMENT_ACCOUNTS } from '../../common/payment-accounts';
 
 @Injectable()
 export class SiteService {
@@ -11,6 +12,9 @@ export class SiteService {
     const map: Record<string, unknown> = {};
     for (const row of rows) {
       map[row.key] = row.value;
+    }
+    if (!Array.isArray(map['paymentAccounts']) || map['paymentAccounts'].length === 0) {
+      map['paymentAccounts'] = DEFAULT_PAYMENT_ACCOUNTS;
     }
     return map;
   }

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -8,7 +9,9 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'crypto';
 import { ConfigService } from '../../config/config.service';
+import { AuditService } from '../../database/audit.service';
 import { PrismaService } from '../../database/prisma.service';
+import type { AdminTokenPayload } from '../admin/admin.guard';
 import type { UserTokenPayload } from './user.guard';
 
 export interface AuthResult {
@@ -31,6 +34,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly auditService: AuditService,
   ) {}
 
   private async signToken(user: { id: string; email?: string | null; role: string }) {
@@ -174,45 +178,128 @@ export class AuthService {
     return { items, total, page, pageSize };
   }
 
-  async adminCreateUser(input: {
-    name: string;
-    email?: string;
-    role?: string;
-    phone: string;
-    password: string;
-  }) {
+  async adminCreateUser(
+    input: {
+      name: string;
+      email?: string;
+      role?: string;
+      phone: string;
+      password: string;
+    },
+    actor?: AdminTokenPayload,
+  ) {
+    const requestedRole = input.role ?? 'USER';
+    const isSuperAdmin = actor?.role === 'SUPER_ADMIN';
+    if (!isSuperAdmin && requestedRole !== 'USER') {
+      throw new ForbiddenException('Only Super Admin can create Admin or Super Admin accounts');
+    }
+
     const phone = input.phone.trim();
     const email = input.email?.trim().toLowerCase() || null;
+    if ((requestedRole === 'ADMIN' || requestedRole === 'SUPER_ADMIN') && !email) {
+      throw new BadRequestException('Email is required for Admin and Super Admin accounts');
+    }
+
     const byPhone = await this.prisma.user.findUnique({ where: { phone } });
     if (byPhone) throw new ConflictException('A user with this phone number already exists');
     if (email) {
       const byEmail = await this.prisma.user.findUnique({ where: { email } });
       if (byEmail) throw new ConflictException('A user with this email already exists');
     }
+
+    const passwordHash = await bcrypt.hash(input.password, 10);
     const user = await this.prisma.user.create({
       data: {
         name: input.name,
         email,
         phone,
-        role: input.role ?? 'USER',
-        passwordHash: await bcrypt.hash(input.password, 10),
+        role: requestedRole,
+        passwordHash,
       },
     });
+
+    if ((requestedRole === 'ADMIN' || requestedRole === 'SUPER_ADMIN') && email) {
+      await this.prisma.admin.upsert({
+        where: { email },
+        update: { name: input.name, role: requestedRole, passwordHash },
+        create: { email, name: input.name, role: requestedRole, passwordHash },
+      });
+    }
+
+    await this.auditService.log(actor, {
+      action: 'USER_CREATE',
+      targetType: 'User',
+      targetId: user.id,
+      summary: `Created user ${user.name} (${email || phone}) with role ${requestedRole}`,
+    });
+
     return { success: true, id: user.id };
   }
 
-  async adminUpdateUser(id: string, input: { name?: string; phone?: string; role?: string; password?: string }) {
+  async adminUpdateUser(
+    id: string,
+    input: { name?: string; phone?: string; role?: string; password?: string },
+    actor?: AdminTokenPayload,
+  ) {
     const existing = await this.prisma.user.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('User not found');
+
+    const isSuperAdmin = actor?.role === 'SUPER_ADMIN';
+    const existingAdmin = existing.email
+      ? await this.prisma.admin.findUnique({ where: { email: existing.email.toLowerCase() } })
+      : null;
+    const targetIsSuperAdmin =
+      existing.role === 'SUPER_ADMIN' || existingAdmin?.role === 'SUPER_ADMIN';
+
+    if (targetIsSuperAdmin && !isSuperAdmin) {
+      throw new ForbiddenException('Admins cannot modify a Super Admin');
+    }
+    if (!isSuperAdmin && input.role && input.role !== 'USER' && input.role !== existing.role) {
+      throw new ForbiddenException('Only Super Admin can assign Admin or Super Admin roles');
+    }
+
+    const nextRole = input.role ?? existing.role;
+    const nextPasswordHash = input.password ? await bcrypt.hash(input.password, 10) : undefined;
+
     const user = await this.prisma.user.update({
       where: { id },
       data: {
         name: input.name,
         phone: input.phone,
-        role: input.role,
-        ...(input.password ? { passwordHash: await bcrypt.hash(input.password, 10) } : {}),
+        role: nextRole,
+        ...(nextPasswordHash ? { passwordHash: nextPasswordHash } : {}),
       },
     });
+
+    if (user.email) {
+      const lowerEmail = user.email.toLowerCase();
+      if (nextRole === 'ADMIN' || nextRole === 'SUPER_ADMIN') {
+        await this.prisma.admin.upsert({
+          where: { email: lowerEmail },
+          update: {
+            name: user.name,
+            role: nextRole,
+            ...(nextPasswordHash ? { passwordHash: nextPasswordHash } : {}),
+          },
+          create: {
+            email: lowerEmail,
+            name: user.name,
+            role: nextRole,
+            passwordHash: nextPasswordHash ?? user.passwordHash,
+          },
+        });
+      } else if (existingAdmin && existingAdmin.role !== 'SUPER_ADMIN') {
+        await this.prisma.admin.delete({ where: { id: existingAdmin.id } });
+      }
+    }
+
+    await this.auditService.log(actor, {
+      action: 'USER_UPDATE',
+      targetType: 'User',
+      targetId: user.id,
+      summary: `Updated user ${user.name} (${user.email || user.phone}) — role: ${user.role}`,
+    });
+
     return {
       success: true,
       id: user.id,
@@ -223,10 +310,45 @@ export class AuthService {
     };
   }
 
-  async adminRemoveUser(id: string) {
+  async adminRemoveUser(id: string, actor?: AdminTokenPayload) {
     const existing = await this.prisma.user.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('User not found');
+
+    const isSuperAdmin = actor?.role === 'SUPER_ADMIN';
+    const existingAdmin = existing.email
+      ? await this.prisma.admin.findUnique({ where: { email: existing.email.toLowerCase() } })
+      : null;
+    const targetIsSuperAdmin =
+      existing.role === 'SUPER_ADMIN' || existingAdmin?.role === 'SUPER_ADMIN';
+
+    if (targetIsSuperAdmin && !isSuperAdmin) {
+      throw new ForbiddenException('Admins cannot delete a Super Admin');
+    }
+    if (
+      actor?.sub === existing.id ||
+      (actor?.email && existing.email && actor.email.toLowerCase() === existing.email.toLowerCase())
+    ) {
+      throw new BadRequestException('Cannot delete your own active account');
+    }
+    if (targetIsSuperAdmin) {
+      const superAdminCount = await this.prisma.user.count({ where: { role: 'SUPER_ADMIN' } });
+      if (superAdminCount <= 1) {
+        throw new BadRequestException('Cannot delete the last Super Admin account');
+      }
+    }
+
     await this.prisma.user.delete({ where: { id } });
+    if (existingAdmin) {
+      await this.prisma.admin.delete({ where: { id: existingAdmin.id } });
+    }
+
+    await this.auditService.log(actor, {
+      action: 'USER_DELETE',
+      targetType: 'User',
+      targetId: existing.id,
+      summary: `Deleted user ${existing.name} (${existing.email || existing.phone}, role: ${existing.role})`,
+    });
+
     return { success: true };
   }
 }

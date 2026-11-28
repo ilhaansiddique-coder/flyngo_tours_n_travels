@@ -1,12 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="700" viewBox="0 0 1000 700">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#14532d"/>
-      <stop offset="100%" stop-color="#008E48"/>
-    </linearGradient>
-  </defs>
-  <rect width="1000" height="700" fill="url(#g)"/>
-  <circle cx="780" cy="154" r="154" fill="#E8B65D" fill-opacity="0.28"/>
-  <circle cx="180" cy="574" r="112" fill="#F8DE9E" fill-opacity="0.18"/>
-  <text x="64" y="364" font-family="Georgia, serif" font-size="45" fill="#F8DE9E" font-weight="700">Trees</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800"><rect width="1200" height="800" fill="#eef4e9"/><circle cx="1040" cy="135" r="214" fill="#dbb467" opacity=".12"/><circle cx="100" cy="720" r="218" fill="#79a875" opacity=".10"/><path d="M151 661H1050" stroke="#294e3a" stroke-width="5" opacity=".16"/><path d="M175 633Q405 521 600 596T1045 621" stroke="#79a875" stroke-width="35" fill="none" stroke-linecap="round"/><path d="M601 589V284M601 430L499 345M601 478L733 365" stroke="#294e3a" stroke-width="26" stroke-linecap="round"/><ellipse cx="506" cy="309" rx="118" ry="82" transform="rotate(32 506 309)" fill="#79a875"/><ellipse cx="702" cy="308" rx="125" ry="84" transform="rotate(-32 702 308)" fill="#79a875"/><ellipse cx="603" cy="225" rx="88" ry="120" fill="#294e3a"/><path d="M370 579V485M370 514Q278 500 302 450Q369 451 370 514M370 532Q456 491 434 456Q371 465 370 532" fill="#dbb467" stroke="#dbb467" stroke-width="10"/><circle cx="172" cy="244" r="12" fill="#dbb467"/><circle cx="1000" cy="455" r="9" fill="#79a875" opacity=".6"/></svg>

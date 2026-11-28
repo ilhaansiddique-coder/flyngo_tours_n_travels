@@ -70,7 +70,7 @@ export class UserUpsertDto {
 
   @IsOptional()
   @IsString()
-  @IsIn(['USER', 'ADMIN'])
+  @IsIn(['USER', 'ADMIN', 'SUPER_ADMIN'])
   role?: string;
 
   @IsString()

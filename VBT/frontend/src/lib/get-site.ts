@@ -118,6 +118,14 @@ export const getZakatNisab = cache(async (): Promise<ZakatNisab> => {
   }
 });
 
+export const getLandingPages = cache(async (): Promise<LandingPage[]> => {
+  try {
+    return await serverFetch<LandingPage[]>('/public/landing-pages');
+  } catch {
+    return [];
+  }
+});
+
 export const getLandingPage = cache(async (slug: string): Promise<LandingPage | null> => {
   try {
     return await serverFetch<LandingPage>(`/public/landing-pages/${slug}`);

@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  Award,
   BookOpen,
   Briefcase,
   Building,
@@ -33,6 +34,7 @@ import {
 
 const iconMap: Record<string, LucideIcon> = {
   'arrow-right': ArrowRight,
+  award: Award,
   'book-open': BookOpen,
   briefcase: Briefcase,
   building: Building,

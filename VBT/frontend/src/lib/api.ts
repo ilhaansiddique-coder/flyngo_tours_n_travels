@@ -4,7 +4,7 @@ export const BASE_PATH = USE_BASE_PATH
   : '';
 
 export const SITE_URL =
-  process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
+  process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3005';
 
 /**
  * Server-side fetch helper. Pages are server components that talk to the
@@ -14,7 +14,7 @@ export async function serverFetch<T>(
   path: string,
   options: { lang?: string; revalidate?: number } = {},
 ): Promise<T> {
-  const backend = process.env.BACKEND_URL || 'http://127.0.0.1:4000';
+  const backend = process.env.BACKEND_URL || 'http://127.0.0.1:4005';
   const url = `${backend}/api/v1${path}`;
   try {
     const res = await fetch(url, {

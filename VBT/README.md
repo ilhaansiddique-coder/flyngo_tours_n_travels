@@ -2,7 +2,7 @@
 
 Design clone of [assunnahfoundation.org](https://assunnahfoundation.org/), served at `https://flyngo.world/VBT`.
 
-Monorepo: NestJS 11 + Prisma 6 + PostgreSQL 16 backend, Next.js 16 frontend (Tailwind 4). Content is API/DB-driven. Admin UI is not included; use `POST /api/v1/admin/auth/login` and `/api/v1/admin/:model`.
+Monorepo: NestJS 11 + Prisma 6 + PostgreSQL 16 backend, Next.js 16 frontend (Tailwind 4). Content is API/DB-driven. The admin UI is served at `/VBT/admin`.
 
 ## Local development
 
@@ -23,10 +23,58 @@ npm install
 npm run dev
 ```
 
-- Site: http://localhost:3000/VBT
-- API: http://localhost:4000/api/v1
-- Swagger: http://localhost:4000/api/docs
+- Site: http://localhost:3005/VBT
+- Admin: http://localhost:3005/VBT/admin
+- API: http://localhost:4005/api/v1
+- Swagger: http://localhost:4005/api/docs
 - Admin: `admin@vbt.world` / `admin123`
+
+Run `npm run dev` from the `VBT` directory and keep that terminal open: it starts
+both services. VBT uses ports 3005/4005 so it can run alongside the parent FlynGo
+app on 3000/4000. The frontend reads `BACKEND_URL` from `frontend/.env.local`;
+the root scripts do not override it. Docker keeps its internal 3000/4000 ports.
+Opening http://localhost:3005 also redirects to `/VBT` automatically.
+
+### Guest donations with a member reference
+
+Public forms follow a manual-payment flow: enter donation details, transfer to a
+displayed account, then select **Submit payment proof**. A transaction reference
+or an uploaded receipt is sufficient on the donation form; submissions remain
+pending until admin verification. The compact homepage form opens payment details
+before submitting anything.
+
+Membership applications collect the required contact details first and keep
+optional sections expandable. Apply first, wait for approval, then pay through
+`/VBT/donate?fund=membership`; this link preselects **Membership Donation**. The
+application form does not collect payment before approval. Fees come from the
+configured membership categories rather than a separate hardcoded price list.
+
+The public navigation supports keyboard focus trapping, Escape and focus return
+for both mobile menus. Browser zoom remains enabled. Programme illustrations are
+local SVG assets and can be replaced with actual field photography through CMS.
+Demonstration events should remain unpublished (draft) in each environment's CMS;
+publication state is database content and does not transfer with a Git push.
+
+The donation form accepts an optional member ID without requiring login. It stores
+that ID as an unverified reference and does not look up or reveal member details.
+In Admin → Payments, inspect the donation, verify the payment and member records,
+then explicitly confirm the member ID before authorizing the link. Only approved
+memberships can be linked. Verified donations appear in the owning account's
+history; reversing authorization removes the link. Ordinary donations do not
+renew a membership or count as membership-fee payments.
+
+The separate **Membership Donation** dropdown option looks up an approved
+member's registered email or phone and displays their saved fee as a read-only
+amount. Shared contacts require a member ID to disambiguate. This flow records a
+pending `MemberPayment` for admin verification, using the server's fee rather
+than a user-entered amount. The lookup shows the requested name, email, phone,
+membership type and fee so the payer can confirm the recipient. It does not
+return internal IDs, identity documents, addresses or admin notes. Paid lifetime
+memberships and zero-fee memberships have no fee to
+pay here; they can still donate to the ordinary funds.
+
+Apply migrations and regenerate the Prisma client when deploying this change:
+`npm run db:migrate:prod` and `npm --prefix backend run db:generate` from `VBT/`.
 
 Docker (build from source):
 

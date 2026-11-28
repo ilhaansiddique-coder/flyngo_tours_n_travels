@@ -3,7 +3,7 @@ import type { NextConfig } from 'next';
 
 const useBasePath = process.env.NEXT_PUBLIC_VBT_USE_BASEPATH !== 'false';
 const BASE_PATH = useBasePath ? process.env.NEXT_PUBLIC_VBT_BASE_PATH || '/VBT' : '';
-const backend = process.env.BACKEND_URL || 'http://127.0.0.1:4000';
+const backend = process.env.BACKEND_URL || 'http://127.0.0.1:4005';
 const apiPrefix = BASE_PATH || '';
 
 const nextConfig: NextConfig = {
@@ -17,6 +17,12 @@ const nextConfig: NextConfig = {
   async redirects() {
     if (!BASE_PATH) return [];
     return [
+      {
+        source: '/',
+        destination: BASE_PATH,
+        permanent: false,
+        basePath: false,
+      },
       {
         source: '/admin',
         destination: `${BASE_PATH}/admin`,

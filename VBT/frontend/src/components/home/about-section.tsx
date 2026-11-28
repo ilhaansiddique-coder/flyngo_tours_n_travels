@@ -1,53 +1,88 @@
-import { Icon } from '@/components/icon';
-import { SectionHeader } from '@/components/ui/button';
-import { assetUrl } from '@/lib/api';
-import { pickField } from '@/lib/lang';
-import { getServerLang } from '@/lib/server-lang';
-import type { AboutSection } from '@/types';
+import { ChevronRight } from "lucide-react";
+import { Icon } from "@/components/icon";
+import { Button, SectionHeader } from "@/components/ui/button";
+import { getCmsStyles } from "@/lib/cms-style";
+import { pickField } from "@/lib/lang";
+import { getServerLang } from "@/lib/server-lang";
+import type { AboutSection } from "@/types";
 
 export async function HomeAbout({ about }: { about: AboutSection | null }) {
   const lang = await getServerLang();
   if (!about) return null;
+
+  const { containerStyle, titleStyle, bodyStyle, accentBgStyle } = getCmsStyles(
+    about.style,
+  );
 
   const tagline = pickField(lang, about.taglineEn, about.taglineBn);
   const title = pickField(lang, about.titleEn, about.titleBn);
   const content = pickField(lang, about.contentEn, about.contentBn);
   const items = about.items ?? [];
 
-  return (
-    <section id="about" className="section-pad">
-      <div className="container-site">
-        {tagline ? (
-          <p className="mb-2 text-center text-sm font-bold uppercase tracking-widest text-[var(--color-primary)]">
-            {tagline}
-          </p>
-        ) : null}
-        <SectionHeader title={title || 'About'} subtitle={content} />
+  const heading =
+    tagline ||
+    title ||
+    (lang === "bn"
+      ? "উম্মাহর স্বার্থে, সুন্নাহর সাথে"
+      : "For the Ummah, with the Sunnah");
+  const subtitle =
+    content ||
+    (lang === "bn"
+      ? "শিক্ষা, সেবা ও দাওয়াহর মাধ্যমে একটি কল্যাণমূলক সমাজ বিনির্মাণ"
+      : "Building a compassionate society through education, service, and Dawah");
 
-        <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+  return (
+    <section
+      id="about"
+      className="bg-white py-9 sm:py-12"
+      style={containerStyle}
+    >
+      <div className="container-site">
+        <SectionHeader
+          title={heading}
+          subtitle={subtitle}
+          titleStyle={titleStyle}
+          subtitleStyle={bodyStyle}
+        />
+
+        <div className="mx-auto mt-7 grid max-w-5xl gap-8 sm:grid-cols-2 lg:grid-cols-3">
           {items.map((item, i) => {
             const itemTitle = pickField(lang, item.titleEn, item.titleBn);
             const itemDesc = pickField(lang, item.descEn, item.descBn);
             return (
-              <div
-                key={i}
-                className="group rounded-2xl border border-black/5 bg-white p-7 shadow-[var(--shadow-card)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[var(--shadow-card-hover)]"
-              >
-                <div className="mb-5 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--color-primary-light)] text-[var(--color-primary)] transition-colors group-hover:bg-[var(--color-primary)] group-hover:text-white">
-                  <Icon name={item.icon} size={26} />
+              <div key={i} className="px-2 text-center">
+                <div className="mx-auto mb-3.5 inline-flex h-12 w-12 items-center justify-center rounded-full bg-[#fef3d6] text-[#d49522]">
+                  <Icon name={item.icon} size={22} />
                 </div>
-                <h3 className="text-lg font-bold text-[var(--color-ink)]">{itemTitle}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-[var(--color-ink-soft)]">{itemDesc}</p>
+                <h3
+                  className="text-lg font-bold text-[var(--color-ink)]"
+                  style={titleStyle}
+                >
+                  {itemTitle}
+                </h3>
+                <p
+                  className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-[var(--color-ink-soft)]"
+                  style={bodyStyle}
+                >
+                  {itemDesc}
+                </p>
               </div>
             );
           })}
         </div>
 
-        {about.image ? (
-          <div className="mt-12 overflow-hidden rounded-2xl">
-            <img src={assetUrl(about.image)} alt={title} className="h-64 w-full object-cover sm:h-80" />
-          </div>
-        ) : null}
+        <div className="mt-7 flex justify-center">
+          <Button
+            href="/about"
+            size="sm"
+            variant="primary"
+            className="rounded-lg bg-[#087f42] px-5 py-2.5 text-sm font-bold hover:bg-[#007a3e]"
+            style={accentBgStyle}
+          >
+            <span>{lang === "bn" ? "আরও দেখুন" : "See More"}</span>
+            <ChevronRight size={16} />
+          </Button>
+        </div>
       </div>
     </section>
   );

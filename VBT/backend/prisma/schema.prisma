@@ -35,6 +35,7 @@ model Hero {
   ctaSecondaryText   String   @default("All Projects")
   ctaSecondaryLink   String   @default("/activities")
   backgroundImage    String   @default("/images/home/hero-bg.svg")
+  style              Json?
   updatedAt          DateTime @updatedAt
   createdAt          DateTime @default(now())
 }
@@ -50,6 +51,7 @@ model AboutSection {
   contentBn String?
   image     String?
   items     Json?
+  style     Json?
   updatedAt DateTime @updatedAt
   createdAt DateTime @default(now())
 }
@@ -62,44 +64,69 @@ model Institution {
   logo        String?
   order       Int      @default(0)
   enabled     Boolean  @default(true)
+  style       Json?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 }
 
 model Activity {
-  id        String   @id @default(cuid())
-  slug      String   @unique
-  titleEn   String
-  titleBn   String?
-  tagEn     String?
-  tagBn     String?
-  excerptEn String?
-  excerptBn String?
-  contentEn String?
-  contentBn String?
-  image     String?
-  order     Int      @default(0)
-  featured  Boolean  @default(false)
-  published Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                   String    @id @default(cuid())
+  slug                 String    @unique
+  titleEn              String
+  titleBn              String?
+  tagEn                String?
+  tagBn                String?
+  excerptEn            String?
+  excerptBn            String?
+  contentEn            String?
+  contentBn            String?
+  image                String?
+  startDate            DateTime?
+  endDate              DateTime?
+  timezone             String    @default("Asia/Dhaka")
+  locationType         String    @default("PHYSICAL")
+  venueName            String?
+  venueAddress         String?
+  mapUrl               String?
+  virtualLink          String?
+  registrationEnabled  Boolean   @default(false)
+  registrationDeadline DateTime?
+  capacity             Int?
+  waitlistEnabled      Boolean   @default(false)
+  ticketTiers          Json?
+  bkashNumber          String?
+  formSchema           Json?
+  fundraisingEnabled   Boolean   @default(false)
+  goalAmount           Decimal?  @db.Decimal(14, 2)
+  raisedAmount         Decimal?  @db.Decimal(14, 2)
+  allowDonationOnly    Boolean   @default(true)
+  feeCoverageEnabled   Boolean   @default(false)
+  feePercent           Float     @default(1.85)
+  order                Int       @default(0)
+  featured             Boolean   @default(false)
+  published            Boolean   @default(true)
+  style                Json?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
 }
 
 model Fund {
-  id                String   @id @default(cuid())
+  id                String     @id @default(cuid())
   titleEn           String
   titleBn           String?
   descriptionEn     String?
   descriptionBn     String?
-  target            Decimal? @db.Decimal(14, 2)
-  raised            Decimal? @db.Decimal(14, 2)
+  target            Decimal?   @db.Decimal(14, 2)
+  raised            Decimal?   @db.Decimal(14, 2)
   image             String?
-  order             Int      @default(0)
-  enabled           Boolean  @default(true)
-  countdownEnabled  Boolean  @default(false)
+  order             Int        @default(0)
+  enabled           Boolean    @default(true)
+  countdownEnabled  Boolean    @default(false)
   endAt             DateTime?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  style             Json?
+  donations         Donation[]
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
 }
 
 model HomeVideo {
@@ -111,6 +138,7 @@ model HomeVideo {
   youtubeUrl String?
   enabled    Boolean  @default(true)
   order      Int      @default(0)
+  style      Json?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 }
@@ -123,6 +151,7 @@ model GalleryImage {
   image     String
   order     Int      @default(0)
   published Boolean  @default(true)
+  style     Json?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -140,6 +169,7 @@ model BlogPost {
   author      String?
   publishedAt DateTime @default(now())
   published   Boolean  @default(true)
+  style       Json?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 }
@@ -152,6 +182,7 @@ model Notice {
   contentBn   String?
   publishedAt DateTime @default(now())
   published   Boolean  @default(true)
+  style       Json?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 }
@@ -164,6 +195,7 @@ model Faq {
   answerBn   String?
   order      Int      @default(0)
   published  Boolean  @default(true)
+  style      Json?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 }
@@ -185,6 +217,7 @@ model Product {
   price         Decimal?    @db.Decimal(14, 2)
   order         Int         @default(0)
   published     Boolean     @default(true)
+  style         Json?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 }
@@ -206,18 +239,48 @@ model ContactMessage {
   phone     String?
   subject   String?
   message   String
+  status    String   @default("NEW")
+  adminNote String?
   createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 }
 
 model Donation {
-  id            String   @id @default(cuid())
-  name          String?
-  phoneOrEmail  String
-  amount        Decimal  @db.Decimal(14, 2)
-  type          String   @default("REGULAR")
-  txnId         String?
-  status        String   @default("PENDING")
-  createdAt     DateTime @default(now())
+  id                  String    @id @default(cuid())
+  requestedMemberId   String?
+  memberDbId          String?
+  member              Member?   @relation(fields: [memberDbId], references: [id], onDelete: SetNull)
+  name                String?
+  phoneOrEmail        String
+  amount              Decimal   @db.Decimal(14, 2)
+  type                String    @default("REGULAR")
+  fundId              String?
+  fund                Fund?     @relation(fields: [fundId], references: [id], onDelete: SetNull)
+  activityId          String?
+  feeCovered          Boolean   @default(false)
+  paymentCategory     String?
+  paymentChannel      String?
+  accountNumberPaidTo String?
+  senderAccount       String?
+  paymentTrxId        String?
+  paidAt              DateTime?
+  receipt             String?
+  txnId               String?
+  status              String    @default("PENDING")
+  verificationStatus  String    @default("PENDING_VERIFICATION")
+  verificationNote    String?
+  verifiedAt          DateTime?
+  verifiedByEmail     String?
+  adminNote           String?
+  confirmedAt         DateTime?
+  confirmedById       String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @default(now()) @updatedAt
+
+  @@index([activityId])
+  @@index([paymentTrxId])
+  @@index([verificationStatus])
+  @@index([memberDbId])
 }
 
 model Application {
@@ -229,7 +292,9 @@ model Application {
   address   String?
   data      Json?
   status    String   @default("PENDING")
+  adminNote String?
   createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 }
 
 // ============================================================================
@@ -269,19 +334,66 @@ model Member {
   reference           String?
   fbLink              String?
   photo               String?
-  consent             Boolean      @default(false)
-  status              MemberStatus @default(PENDING)
+  paymentCategory     String?
+  paymentChannel      String?
+  accountPaidTo       String?
+  senderAccount       String?
+  trxId               String?
+  receipt             String?
+  verificationStatus  String          @default("NOT_REQUIRED")
+  verificationNote    String?
+  verifiedAt          DateTime?
+  verifiedByEmail     String?
+  billingCycle        String          @default("ANNUAL")
+  lastPaidAt          DateTime?
+  validUntil          DateTime?
+  consent             Boolean         @default(false)
+  status              MemberStatus    @default(PENDING)
   adminNote           String?
   approvedById        String?
   approvedAt          DateTime?
   userId              String?
-  user                User?        @relation(fields: [userId], references: [id])
-  createdAt           DateTime     @default(now())
-  updatedAt           DateTime     @updatedAt
+  user                User?           @relation(fields: [userId], references: [id])
+  payments            MemberPayment[]
+  donations           Donation[]
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
 
   @@index([status])
   @@index([email])
   @@index([category])
+  @@index([trxId])
+  @@index([verificationStatus])
+  @@index([validUntil])
+}
+
+model MemberPayment {
+  id                 String    @id @default(cuid())
+  memberDbId         String
+  member             Member    @relation(fields: [memberDbId], references: [id], onDelete: Cascade)
+  memberId           String
+  type               String    @default("INITIAL")
+  periodLabel        String?
+  amount             Decimal   @db.Decimal(14, 2)
+  paymentCategory    String?
+  paymentChannel     String?
+  accountPaidTo      String?
+  senderAccount      String?
+  trxId              String?
+  receipt            String?
+  verificationStatus String    @default("PENDING_VERIFICATION")
+  verificationNote   String?
+  verifiedAt         DateTime?
+  verifiedByEmail    String?
+  periodStart        DateTime?
+  periodEnd          DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([memberDbId])
+  @@index([memberId])
+  @@index([verificationStatus])
+  @@index([trxId])
 }
 
 // ============================================================================
@@ -331,35 +443,70 @@ model LandingPage {
 }
 
 model Registration {
-  id           String   @id @default(cuid())
-  slug         String   @default("saint-martin-trip-2026")
-  tag          String   @default("saintmartin")
-  name         String
-  mobile       String   @unique
-  email        String?  @unique
-  emergency    String?
-  organization String?
-  bloodGroup   String?
-  address      String?
-  reference    String?
-  fbProfile    String?
-  photo        String?
-  paymentType  String?
-  bkashTrxId   String?
-  receipt      String?
-  adminNote    String?
-  approvedAt   DateTime?
-  consent      Boolean  @default(true)
-  status       String   @default("NEW")
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id              String    @id @default(cuid())
+  slug            String    @default("saint-martin-trip-2026")
+  tag             String    @default("saintmartin")
+  activityId      String?
+  name            String
+  mobile          String
+  email           String?
+  emergency       String?
+  organization    String?
+  bloodGroup      String?
+  address         String?
+  reference       String?
+  fbProfile       String?
+  photo           String?
+  paymentType     String?
+  tierId          String?
+  tierName        String?
+  ticketAmount    Decimal?  @db.Decimal(14, 2)
+  donationAmount  Decimal?  @db.Decimal(14, 2)
+  feeCovered          Boolean   @default(false)
+  totalAmount         Decimal?  @db.Decimal(14, 2)
+  paymentCategory     String?
+  paymentChannel      String?
+  accountPaidTo       String?
+  senderAccount       String?
+  bkashTrxId          String?
+  receipt             String?
+  verificationStatus  String    @default("NOT_REQUIRED")
+  verificationNote    String?
+  verifiedAt          DateTime?
+  verifiedByEmail     String?
+  answers             Json?
+  tributeName         String?
+  newsletterOptIn     Boolean   @default(false)
+  isWaitlisted        Boolean   @default(false)
+  checkInCode         String?   @unique
+  checkedInAt         DateTime?
+  adminNote           String?
+  approvedAt          DateTime?
+  consent             Boolean   @default(true)
+  status              String    @default("NEW")
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
+  @@unique([slug, mobile])
+  @@unique([slug, email])
   @@index([slug])
   @@index([tag])
+  @@index([activityId])
+  @@index([bkashTrxId])
+  @@index([verificationStatus])
+}
+
+model EventFormTemplate {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  schema      Json
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }
 
 // ============================================================================
-// Admin
+// Admin & Audit
 // ============================================================================
 
 model Admin {
@@ -367,7 +514,25 @@ model Admin {
   email        String    @unique
   passwordHash String
   name         String?
+  role         String    @default("ADMIN")
   lastLoginAt  DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actorEmail String
+  actorRole  String
+  action     String
+  targetType String
+  targetId   String?
+  summary    String
+  details    Json?
+  createdAt  DateTime @default(now())
+
+  @@index([actorEmail])
+  @@index([action])
+  @@index([createdAt])
 }

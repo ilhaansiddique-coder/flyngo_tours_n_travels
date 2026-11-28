@@ -1,5 +1,9 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import {
+  assertTrxIdNotAlreadyAuthorized,
+  isValidPaymentReceipt,
+} from '../../common/payment-accounts';
 import {
   SubscribeDto,
   ContactDto,
@@ -32,30 +36,69 @@ export class SubmissionsService {
     }));
   }
 
-  createDonation(dto: DonationDto) {
+  async createDonation(dto: DonationDto) {
+    if (dto.type === 'MEMBERSHIP') {
+      throw new BadRequestException('Use Membership Donation to verify your registered contact and payment amount');
+    }
     const amount = Number(dto.amount);
     if (!Number.isFinite(amount) || amount <= 0) {
-      throw new ConflictException('Please provide a valid donation amount');
+      throw new BadRequestException('Please provide a valid donation amount');
     }
-    return this.prisma.donation
-      .create({
-        data: {
-          name: dto.name,
-          phoneOrEmail: dto.phoneOrEmail,
-          amount,
-          type: dto.type ?? 'REGULAR',
-          txnId: `VBT-${randomUUID().slice(0, 8).toUpperCase()}`,
-          status: 'PENDING',
-        },
-      })
-      .then((donation) => ({
-        success: true,
-        id: donation.id,
-        txnId: donation.txnId,
-        status: donation.status,
-        message:
-          'Reference stored. Complete the payment to your selected gateway to confirm this donation.',
-      }));
+    if (dto.fundId) {
+      const fund = await this.prisma.fund.findUnique({ where: { id: dto.fundId } });
+      if (!fund) throw new NotFoundException('Selected fund not found');
+    }
+    if (dto.activityId) {
+      const activity = await this.prisma.activity.findUnique({ where: { id: dto.activityId } });
+      if (!activity) throw new NotFoundException('Selected event not found');
+    }
+    if (dto.receipt && !isValidPaymentReceipt(dto.receipt)) {
+      throw new BadRequestException('Payment receipt must be a PNG/JPG/WebP image or PDF under 5MB');
+    }
+    await assertTrxIdNotAlreadyAuthorized(this.prisma, dto.paymentTrxId);
+
+    let paidAt: Date | null = null;
+    if (dto.paidAt) {
+      const parsed = new Date(dto.paidAt);
+      if (!Number.isNaN(parsed.getTime())) paidAt = parsed;
+    }
+
+    const hasProof = Boolean(dto.paymentTrxId?.trim() || dto.receipt);
+
+    const donation = await this.prisma.donation.create({
+      data: {
+        name: dto.name,
+        // This is an unverified claim. Do not look up members or disclose
+        // membership existence through this unauthenticated endpoint.
+        requestedMemberId: dto.memberId?.trim().toUpperCase() || null,
+        phoneOrEmail: dto.phoneOrEmail,
+        amount,
+        type: dto.type ?? 'REGULAR',
+        fundId: dto.fundId ?? null,
+        activityId: dto.activityId ?? null,
+        feeCovered: Boolean(dto.feeCovered),
+        paymentCategory: dto.paymentCategory?.trim() || null,
+        paymentChannel: dto.paymentChannel?.trim() || null,
+        accountNumberPaidTo: dto.accountNumberPaidTo?.trim() || null,
+        senderAccount: dto.senderAccount?.trim() || null,
+        paymentTrxId: dto.paymentTrxId?.trim() || null,
+        paidAt: paidAt || (hasProof ? new Date() : null),
+        receipt: dto.receipt || null,
+        verificationStatus: 'PENDING_VERIFICATION',
+        txnId: `VBT-${randomUUID().slice(0, 8).toUpperCase()}`,
+        status: 'PENDING',
+      },
+    });
+    return {
+      success: true,
+      id: donation.id,
+      txnId: donation.txnId,
+      status: donation.status,
+      verificationStatus: donation.verificationStatus,
+      message: hasProof
+        ? `Payment reference ${donation.txnId} recorded and queued for manual verification & authorization.`
+        : 'Reference stored. Complete your mobile or bank payment and provide TrxID for manual verification.',
+    };
   }
 
   createApplication(dto: ApplicationDto) {

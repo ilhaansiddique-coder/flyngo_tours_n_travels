@@ -3,14 +3,65 @@ import {
   IsEmail,
   IsIn,
   IsNotEmpty,
+  IsNumber,
+  IsNumberString,
+  IsObject,
   IsOptional,
   IsString,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
 
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 const GENDERS = ['Male', 'Female', 'Other'];
+
+export class MembershipDonationQuoteDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(254)
+  phoneOrEmail!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  memberId?: string;
+}
+
+export class MembershipDonationPaymentDto extends MembershipDonationQuoteDto {
+  @IsNumberString()
+  expectedAmount!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  paymentCategory?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  paymentChannel?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  accountPaidTo?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  senderAccount?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  trxId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(6_000_000)
+  receipt?: string;
+}
 
 export class MemberCreateDto {
   @IsString()
@@ -115,6 +166,36 @@ export class MemberCreateDto {
   @IsString()
   @MaxLength(4_000_000)
   photo?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  paymentCategory?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  paymentChannel?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  accountPaidTo?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  senderAccount?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  trxId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(6_000_000)
+  receipt?: string;
 
   @IsBoolean()
   consent!: boolean;
@@ -235,6 +316,124 @@ export class MemberUpdateDto {
   @IsString()
   @IsIn(['PENDING', 'APPROVED', 'REJECTED'])
   status?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  adminNote?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  fee?: number;
+
+  @IsOptional()
+  @IsString()
+  @IsIn(['ANNUAL', 'LIFETIME'])
+  billingCycle?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  validUntil?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @IsIn(['NOT_REQUIRED', 'PENDING_VERIFICATION', 'AUTHORIZED', 'REJECTED'])
+  verificationStatus?: string;
+}
+
+export class MemberPayFeeDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(60)
+  ref!: string;
+
+  @IsOptional()
+  @IsString()
+  @IsIn(['INITIAL', 'RENEWAL'])
+  type?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  paymentCategory?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  paymentChannel?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  accountPaidTo?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  senderAccount?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  trxId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(6_000_000)
+  receipt?: string;
+}
+
+export class AdminMemberPaymentDto {
+  @IsOptional()
+  @IsString()
+  @IsIn(['INITIAL', 'RENEWAL'])
+  type?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  amount?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  paymentCategory?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  paymentChannel?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  accountPaidTo?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  senderAccount?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  trxId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(6_000_000)
+  receipt?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  autoAuthorize?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
 }
 
 export class RegistrationCreateDto {
@@ -290,13 +489,11 @@ export class RegistrationCreateDto {
 
   @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  @IsIn(['full_6250', 'full_7250', 'advance_2000'])
+  @MaxLength(80)
   paymentType?: string;
 
   @IsOptional()
   @IsString()
-  @IsNotEmpty()
   @MaxLength(80)
   bkashTrxId?: string;
 
@@ -318,6 +515,68 @@ export class RegistrationCreateDto {
   @IsString()
   @MaxLength(40)
   tag?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  activityId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  tierId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  tierName?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  ticketAmount?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  donationAmount?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  feeCovered?: boolean;
+
+  @IsOptional()
+  @IsObject()
+  answers?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  tributeName?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  newsletterOptIn?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  paymentCategory?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  paymentChannel?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  accountPaidTo?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  senderAccount?: string;
 }
 
 export class MemberStatusDto {
@@ -333,11 +592,114 @@ export class MemberStatusDto {
 
 export class RegistrationStatusDto {
   @IsString()
-  @IsIn(['NEW', 'APPROVED', 'REJECTED'])
+  @IsIn(['NEW', 'WAITLISTED', 'APPROVED', 'REJECTED'])
   status!: string;
 
   @IsOptional()
   @IsString()
   @MaxLength(500)
   note?: string;
+}
+
+export class RegistrationCheckInDto {
+  @IsOptional()
+  @IsBoolean()
+  checkedIn?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  code?: string;
+}
+
+export class RegistrationUpdateDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  mobile?: string;
+
+  @IsOptional()
+  @IsEmail()
+  @MaxLength(120)
+  email?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  emergency?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  organization?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  address?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  bkashTrxId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  adminNote?: string;
+}
+
+export class AdminMemberCreateDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  category!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  fullName!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(30)
+  mobile!: string;
+
+  @IsEmail()
+  email!: string;
+
+  @IsOptional()
+  @IsString()
+  @IsIn(['PENDING', 'APPROVED', 'REJECTED'])
+  status?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  adminNote?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  presentAddress?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  profession?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsIn(GENDERS)
+  gender?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsIn(BLOOD_GROUPS)
+  bloodGroup?: string;
 }

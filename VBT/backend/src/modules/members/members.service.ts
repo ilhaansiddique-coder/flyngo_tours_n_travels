@@ -1,13 +1,33 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { randomBytes } from 'crypto';
 import { MemberStatus, Prisma } from '@prisma/client';
+import { AuditService } from '../../database/audit.service';
 import { PrismaService } from '../../database/prisma.service';
-import type { MemberCreateDto, MemberUpdateDto, RegistrationCreateDto } from './members.dto';
+import { memberPhoneVariants } from '../../common/member-contact';
+import {
+  assertTrxIdNotAlreadyAuthorized,
+  computeMemberBillingCycle,
+  computeMemberValidityWindow,
+  isValidPaymentReceipt,
+} from '../../common/payment-accounts';
+import type { AdminTokenPayload } from '../admin/admin.guard';
+import type {
+  AdminMemberCreateDto,
+  AdminMemberPaymentDto,
+  MemberCreateDto,
+  MemberPayFeeDto,
+  MembershipDonationQuoteDto,
+  MembershipDonationPaymentDto,
+  MemberUpdateDto,
+  RegistrationCreateDto,
+  RegistrationUpdateDto,
+} from './members.dto';
 
 export interface Category {
   key: string;
@@ -67,7 +87,10 @@ function isValidReceipt(receipt?: string): boolean {
 
 @Injectable()
 export class MembersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditService: AuditService,
+  ) {}
 
   private async getCategories(): Promise<Category[]> {
     const setting = await this.prisma.siteSetting.findUnique({
@@ -125,6 +148,10 @@ export class MembersService {
     if (!isValidPhoto(dto.photo)) {
       throw new BadRequestException('Photo must be a valid PNG/JPEG/WebP data URL under 2MB');
     }
+    if (dto.receipt && !isValidReceipt(dto.receipt)) {
+      throw new BadRequestException('Payment receipt must be a PNG/JPG/WebP image or PDF under 5MB');
+    }
+    await assertTrxIdNotAlreadyAuthorized(this.prisma, dto.trxId);
     const categories = await this.getCategories();
     const category = categories.find((c) => c.key === dto.category);
     if (!category) {
@@ -136,12 +163,16 @@ export class MembersService {
       this.resolveUserId(dto, userId),
     ]);
 
+    const hasPaymentProof = Boolean(dto.trxId?.trim() || dto.receipt);
+    const billingCycle = computeMemberBillingCycle(category.key);
+
     const data: Prisma.MemberUncheckedCreateInput = {
       memberId,
       category: category.key,
       categoryLabelEn: category.labelEn,
       categoryLabelBn: category.labelBn,
       fee: category.fee,
+      billingCycle,
       fullName: dto.fullName,
       fatherName: dto.fatherName,
       motherName: dto.motherName,
@@ -162,12 +193,42 @@ export class MembersService {
       reference: dto.reference,
       fbLink: dto.fbLink,
       photo: dto.photo,
+      paymentCategory: dto.paymentCategory?.trim() || null,
+      paymentChannel: dto.paymentChannel?.trim() || null,
+      accountPaidTo: dto.accountPaidTo?.trim() || null,
+      senderAccount: dto.senderAccount?.trim() || null,
+      trxId: dto.trxId?.trim() || null,
+      receipt: dto.receipt || null,
+      verificationStatus: hasPaymentProof ? 'PENDING_VERIFICATION' : 'NOT_REQUIRED',
       consent: dto.consent,
       status: 'PENDING',
       ...(linkedUserId ? { userId: linkedUserId } : {}),
     };
 
-    const member = await this.prisma.member.create({ data });
+    const member = await this.prisma.member.create({
+      data: {
+        ...data,
+        ...(hasPaymentProof
+          ? {
+              payments: {
+                create: {
+                  memberId,
+                  type: 'INITIAL',
+                  periodLabel: billingCycle === 'LIFETIME' ? 'Lifetime' : 'Initial Fee',
+                  amount: category.fee ?? 0,
+                  paymentCategory: dto.paymentCategory?.trim() || null,
+                  paymentChannel: dto.paymentChannel?.trim() || null,
+                  accountPaidTo: dto.accountPaidTo?.trim() || null,
+                  senderAccount: dto.senderAccount?.trim() || null,
+                  trxId: dto.trxId?.trim() || null,
+                  receipt: dto.receipt || null,
+                  verificationStatus: 'PENDING_VERIFICATION',
+                },
+              },
+            }
+          : {}),
+      },
+    });
     return {
       success: true,
       id: member.id,
@@ -179,19 +240,143 @@ export class MembersService {
     };
   }
 
-  async getStatusByRef(ref: string) {
+  private async resolveMembershipDonation(dto: MembershipDonationQuoteDto) {
+    const contact = dto.phoneOrEmail.trim();
+    const reference = dto.memberId?.trim().toUpperCase() || null;
+    const phones = memberPhoneVariants(contact);
+    const contactFilter = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact)
+      ? Prisma.sql`LOWER(BTRIM("email")) = ${contact.toLowerCase()}`
+      : phones.length
+        ? Prisma.sql`REGEXP_REPLACE(TRANSLATE("mobile", '০১২৩৪৫৬৭৮৯', '0123456789'), '[^0-9]', '', 'g') IN (${Prisma.join(phones)})`
+        : null;
+    if (!contactFilter) throw new BadRequestException('Enter your registered member email or phone number');
+    const matches = await this.prisma.$queryRaw<{
+      id: string; memberId: string; fee: Prisma.Decimal; fullName: string;
+      email: string; mobile: string; category: string;
+      categoryLabelEn: string | null; categoryLabelBn: string | null;
+    }[]>(Prisma.sql`
+      SELECT "id", "memberId", "fee", "fullName", "email", "mobile",
+        "category", "categoryLabelEn", "categoryLabelBn" FROM "Member"
+      WHERE "status" = 'APPROVED' AND "fee" > 0
+        AND ("billingCycle" <> 'LIFETIME' OR "lastPaidAt" IS NULL)
+        AND ${contactFilter}
+        AND (${reference}::text IS NULL OR UPPER("memberId") = ${reference})
+      LIMIT 2
+    `);
+    if (!matches.length) throw new BadRequestException('No payable approved membership found. Check your registered email or phone and member ID, or choose another donation fund.');
+    if (matches.length > 1) throw new ConflictException('More than one membership matches. Enter your member ID to select the correct payment amount.');
+    return matches[0];
+  }
+
+  async quoteMembershipDonation(dto: MembershipDonationQuoteDto) {
+    const member = await this.resolveMembershipDonation(dto);
+    return {
+      amount: member.fee.toFixed(2), currency: 'BDT',
+      member: {
+        name: member.fullName, email: member.email, phone: member.mobile,
+        membershipType: member.categoryLabelEn || member.category,
+        membershipTypeBn: member.categoryLabelBn || member.categoryLabelEn || member.category,
+      },
+    };
+  }
+
+  async submitMembershipDonation(dto: MembershipDonationPaymentDto) {
+    const member = await this.resolveMembershipDonation(dto);
+    if (!new Prisma.Decimal(dto.expectedAmount).equals(member.fee)) {
+      throw new ConflictException('The membership amount has changed. Check the amount again before submitting.');
+    }
+    const result = await this.submitMemberPayment({ ref: member.memberId, paymentCategory: dto.paymentCategory,
+      paymentChannel: dto.paymentChannel, accountPaidTo: dto.accountPaidTo,
+      senderAccount: dto.senderAccount, trxId: dto.trxId, receipt: dto.receipt }, true, member.fee);
+    return { success: result.success, paymentId: result.paymentId,
+      verificationStatus: result.verificationStatus, message: result.message };
+  }
+
+  async submitMemberPayment(dto: MemberPayFeeDto, approvedOnly = false, expectedFee?: Prisma.Decimal) {
+    const ref = dto.ref.trim();
+    if (!dto.trxId?.trim() && !dto.receipt) {
+      throw new BadRequestException('Please enter the Transaction / Reference ID or upload your payment receipt.');
+    }
+    if (dto.receipt && !isValidPaymentReceipt(dto.receipt)) {
+      throw new BadRequestException('Payment receipt must be a PNG/JPG/WebP image or PDF under 5MB');
+    }
+    await assertTrxIdNotAlreadyAuthorized(this.prisma, dto.trxId);
+
     const member = await this.prisma.member.findFirst({
-      where: { OR: [{ memberId: ref }, { id: ref }] },
+      where: {
+        OR: [{ memberId: { equals: ref, mode: 'insensitive' } }, { id: ref }],
+        ...(approvedOnly ? { status: 'APPROVED' as const } : {}),
+      },
+    });
+    if (!member) throw new NotFoundException('Member reference not found');
+
+    if (approvedOnly && (Number(member.fee || 0) <= 0 ||
+        (member.billingCycle === 'LIFETIME' && member.lastPaidAt))) {
+      throw new BadRequestException('No membership payment is due. Choose another donation fund.');
+    }
+    if (expectedFee && !expectedFee.equals(member.fee || 0)) {
+      throw new ConflictException('The membership amount has changed. Check the amount again before submitting.');
+    }
+
+    const payType = dto.type || (member.lastPaidAt ? 'RENEWAL' : 'INITIAL');
+    const amount = Number(member.fee || 0);
+    const billingCycle = member.billingCycle || computeMemberBillingCycle(member.category);
+    const periodLabel = billingCycle === 'LIFETIME' ? 'Lifetime' : payType === 'RENEWAL' ? 'Annual Renewal' : 'Initial Fee';
+
+    const payment = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.memberPayment.create({
+        data: {
+          memberDbId: member.id,
+          memberId: member.memberId,
+          type: payType,
+          periodLabel,
+          amount,
+          paymentCategory: dto.paymentCategory?.trim() || null,
+          paymentChannel: dto.paymentChannel?.trim() || null,
+          accountPaidTo: dto.accountPaidTo?.trim() || null,
+          senderAccount: dto.senderAccount?.trim() || null,
+          trxId: dto.trxId?.trim() || null,
+          receipt: dto.receipt || null,
+          verificationStatus: 'PENDING_VERIFICATION',
+        },
+      });
+      await tx.member.update({
+        where: { id: member.id },
+        data: {
+          paymentCategory: dto.paymentCategory?.trim() || null,
+          paymentChannel: dto.paymentChannel?.trim() || null,
+          accountPaidTo: dto.accountPaidTo?.trim() || null,
+          senderAccount: dto.senderAccount?.trim() || null,
+          trxId: dto.trxId?.trim() || null,
+          receipt: dto.receipt || null,
+          verificationStatus: 'PENDING_VERIFICATION',
+          verificationNote: null,
+        },
+      });
+      return created;
+    });
+
+    return {
+      success: true,
+      memberId: member.memberId,
+      paymentId: payment.id,
+      type: payType,
+      verificationStatus: 'PENDING_VERIFICATION',
+      message: 'Payment proof submitted and queued for admin verification.',
+    };
+  }
+
+  async getStatusByRef(ref: string) {
+    const clean = ref.trim();
+    const member = await this.prisma.member.findFirst({
+      where: { OR: [{ memberId: { equals: clean, mode: 'insensitive' } }, { id: clean }] },
       select: {
-        id: true,
         memberId: true,
         category: true,
         categoryLabelEn: true,
         categoryLabelBn: true,
-        fee: true,
         status: true,
         createdAt: true,
-        adminNote: true,
       },
     });
     if (!member) throw new NotFoundException('Member reference not found');
@@ -205,13 +390,55 @@ export class MembersService {
       select: {
         id: true,
         memberId: true,
+        fullName: true,
         category: true,
         categoryLabelEn: true,
         categoryLabelBn: true,
         fee: true,
+        billingCycle: true,
         status: true,
+        verificationStatus: true,
+        verificationNote: true,
+        paymentChannel: true,
+        trxId: true,
+        lastPaidAt: true,
+        validUntil: true,
+        bloodGroup: true,
+        mobile: true,
+        email: true,
+        profession: true,
+        presentAddress: true,
+        photo: true,
+        adminNote: true,
+        approvedAt: true,
         createdAt: true,
         updatedAt: true,
+        payments: {
+          orderBy: { createdAt: 'desc' },
+          take: 20,
+          select: {
+            id: true,
+            type: true,
+            periodLabel: true,
+            amount: true,
+            paymentCategory: true,
+            paymentChannel: true,
+            trxId: true,
+            verificationStatus: true,
+            verificationNote: true,
+            verifiedAt: true,
+            periodStart: true,
+            periodEnd: true,
+            createdAt: true,
+          },
+        },
+        donations: {
+          where: { status: 'CONFIRMED', verificationStatus: 'AUTHORIZED' },
+          orderBy: { createdAt: 'desc' },
+          take: 20,
+          select: { id: true, txnId: true, amount: true, type: true, paymentChannel: true,
+            verifiedAt: true, createdAt: true },
+        },
       },
     });
   }
@@ -219,13 +446,39 @@ export class MembersService {
   async adminList(options: {
     status?: string;
     category?: string;
+    validity?: string;
     search?: string;
     page?: number;
     pageSize?: number;
   }) {
+    const now = new Date();
+    const soon = new Date(now);
+    soon.setDate(soon.getDate() + 30);
+
+    const validityWhere: Prisma.MemberWhereInput = (() => {
+      switch (options.validity) {
+        case 'UNPAID':
+          return { lastPaidAt: null, verificationStatus: { in: ['NOT_REQUIRED', 'REJECTED'] } };
+        case 'PENDING_VERIFY':
+          return { verificationStatus: 'PENDING_VERIFICATION' };
+        case 'ACTIVE':
+          return {
+            lastPaidAt: { not: null },
+            OR: [{ billingCycle: 'LIFETIME' }, { validUntil: { gt: soon } }],
+          };
+        case 'EXPIRING':
+          return { billingCycle: 'ANNUAL', validUntil: { gt: now, lte: soon } };
+        case 'EXPIRED':
+          return { billingCycle: 'ANNUAL', validUntil: { lte: now } };
+        default:
+          return {};
+      }
+    })();
+
     const where: Prisma.MemberWhereInput = {
       ...(options.status ? { status: options.status as MemberStatus } : {}),
       ...(options.category ? { category: options.category } : {}),
+      ...validityWhere,
       ...(options.search
         ? {
             OR: [
@@ -233,6 +486,7 @@ export class MembersService {
               { email: { contains: options.search, mode: 'insensitive' } },
               { mobile: { contains: options.search } },
               { memberId: { contains: options.search, mode: 'insensitive' } },
+              { trxId: { contains: options.search, mode: 'insensitive' } },
             ],
           }
         : {}),
@@ -252,11 +506,20 @@ export class MembersService {
           categoryLabelEn: true,
           categoryLabelBn: true,
           fee: true,
+          billingCycle: true,
           fullName: true,
           email: true,
           mobile: true,
           gender: true,
           bloodGroup: true,
+          paymentCategory: true,
+          paymentChannel: true,
+          trxId: true,
+          verificationStatus: true,
+          verificationNote: true,
+          verifiedAt: true,
+          lastPaidAt: true,
+          validUntil: true,
           status: true,
           createdAt: true,
         },
@@ -282,13 +545,66 @@ export class MembersService {
   async adminGet(id: string) {
     const member = await this.prisma.member.findUnique({
       where: { id },
-      include: { user: { select: { id: true, email: true, name: true } } },
+      include: {
+        user: { select: { id: true, email: true, name: true } },
+        payments: { orderBy: { createdAt: 'desc' }, take: 30 },
+      },
     });
     if (!member) throw new NotFoundException('Member not found');
     return member;
   }
 
-  async adminSetStatus(id: string, status: MemberStatus, note?: string, adminId?: string) {
+  async adminCreateMember(dto: AdminMemberCreateDto, actor?: AdminTokenPayload) {
+    const categories = await this.getCategories();
+    const category = categories.find((c) => c.key === dto.category);
+    if (!category) {
+      throw new BadRequestException(`Unknown member category: ${dto.category}`);
+    }
+    const memberId = await this.makeMemberId();
+    const status = (dto.status as MemberStatus) || 'APPROVED';
+    const billingCycle = computeMemberBillingCycle(category.key);
+    const member = await this.prisma.member.create({
+      data: {
+        memberId,
+        category: category.key,
+        categoryLabelEn: category.labelEn,
+        categoryLabelBn: category.labelBn,
+        fee: category.fee,
+        billingCycle,
+        fullName: dto.fullName,
+        mobile: dto.mobile,
+        email: dto.email.toLowerCase(),
+        presentAddress: dto.presentAddress,
+        profession: dto.profession,
+        gender: dto.gender,
+        bloodGroup: dto.bloodGroup,
+        consent: true,
+        status,
+        adminNote: dto.adminNote,
+        approvedAt: status === 'APPROVED' ? new Date() : null,
+        approvedById: status === 'APPROVED' ? actor?.sub : null,
+      },
+    });
+    await this.auditService.log(actor, {
+      action: 'MEMBER_CREATE',
+      targetType: 'Member',
+      targetId: member.memberId,
+      summary: `Created member ${member.fullName} (${member.memberId}, ${member.category}) — ${status}`,
+    });
+    return {
+      success: true,
+      id: member.id,
+      memberId: member.memberId,
+      status: member.status,
+    };
+  }
+
+  async adminSetStatus(
+    id: string,
+    status: MemberStatus,
+    note?: string,
+    actor?: AdminTokenPayload,
+  ) {
     const member = await this.prisma.member.findUnique({ where: { id } });
     if (!member) throw new NotFoundException('Member not found');
     const updated = await this.prisma.member.update({
@@ -297,8 +613,14 @@ export class MembersService {
         status,
         adminNote: note,
         approvedAt: status === 'APPROVED' ? new Date() : null,
-        approvedById: status === 'APPROVED' ? adminId : null,
+        approvedById: status === 'APPROVED' ? actor?.sub : null,
       },
+    });
+    await this.auditService.log(actor, {
+      action: 'MEMBER_STATUS',
+      targetType: 'Member',
+      targetId: updated.memberId,
+      summary: `Set member ${updated.fullName} (${updated.memberId}) status to ${status}${note ? ` — "${note}"` : ''}`,
     });
     return {
       success: true,
@@ -309,16 +631,60 @@ export class MembersService {
     };
   }
 
-  async adminUpdate(id: string, dto: MemberUpdateDto) {
+  async adminUpdate(id: string, dto: MemberUpdateDto, actor?: AdminTokenPayload) {
     const member = await this.prisma.member.findUnique({ where: { id } });
     if (!member) throw new NotFoundException('Member not found');
     if (dto.photo !== undefined && !isValidPhoto(dto.photo)) {
       throw new BadRequestException('Photo must be a valid PNG/JPEG/WebP data URL under 2MB');
     }
+
+    let categoryFields: Prisma.MemberUncheckedUpdateInput = {};
+    if (dto.category && dto.category !== member.category) {
+      const categories = await this.getCategories();
+      const cat = categories.find((c) => c.key === dto.category);
+      if (cat) {
+        categoryFields = {
+          category: cat.key,
+          categoryLabelEn: cat.labelEn,
+          categoryLabelBn: cat.labelBn,
+          fee: dto.fee !== undefined ? dto.fee : cat.fee,
+          billingCycle: dto.billingCycle || computeMemberBillingCycle(cat.key),
+        };
+      } else {
+        categoryFields = { category: dto.category };
+      }
+    }
+
+    let validUntilValue: Date | null | undefined = undefined;
+    if (dto.validUntil !== undefined) {
+      if (dto.validUntil === null || dto.validUntil === '') {
+        validUntilValue = null;
+      } else {
+        const parsed = new Date(dto.validUntil);
+        if (Number.isNaN(parsed.getTime())) {
+          throw new BadRequestException('validUntil must be a valid date');
+        }
+        validUntilValue = parsed;
+      }
+    }
+
+    const nextStatus = dto.status as MemberStatus | undefined;
+
     const updated = await this.prisma.member.update({
       where: { id },
       data: {
-        category: dto.category,
+        ...categoryFields,
+        ...(dto.fee !== undefined && !categoryFields.fee ? { fee: dto.fee } : {}),
+        ...(dto.billingCycle && !categoryFields.billingCycle ? { billingCycle: dto.billingCycle } : {}),
+        ...(validUntilValue !== undefined ? { validUntil: validUntilValue } : {}),
+        ...(dto.verificationStatus ? { verificationStatus: dto.verificationStatus } : {}),
+        ...(nextStatus
+          ? {
+              status: nextStatus,
+              approvedAt: nextStatus === 'APPROVED' ? member.approvedAt ?? new Date() : null,
+              approvedById: nextStatus === 'APPROVED' ? member.approvedById ?? actor?.sub : null,
+            }
+          : {}),
         fullName: dto.fullName,
         fatherName: dto.fatherName,
         motherName: dto.motherName,
@@ -338,16 +704,112 @@ export class MembersService {
         volunteerExperience: dto.volunteerExperience,
         reference: dto.reference,
         fbLink: dto.fbLink,
+        adminNote: dto.adminNote,
         photo: dto.photo,
       },
+    });
+    await this.auditService.log(actor, {
+      action: 'MEMBER_UPDATE',
+      targetType: 'Member',
+      targetId: updated.memberId,
+      summary: `Updated member ${updated.fullName} (${updated.memberId})`,
     });
     return { success: true, id: updated.id, memberId: updated.memberId };
   }
 
-  async adminRemove(id: string) {
+  async adminRecordPayment(id: string, dto: AdminMemberPaymentDto, actor?: AdminTokenPayload) {
+    const member = await this.prisma.member.findUnique({ where: { id } });
+    if (!member) throw new NotFoundException('Member not found');
+    if (dto.receipt && !isValidPaymentReceipt(dto.receipt)) {
+      throw new BadRequestException('Payment receipt must be a PNG/JPG/WebP image or PDF under 5MB');
+    }
+    await assertTrxIdNotAlreadyAuthorized(this.prisma, dto.trxId);
+
+    const autoAuthorize = dto.autoAuthorize !== false;
+    const paidAt = new Date();
+    const billingCycle = member.billingCycle || computeMemberBillingCycle(member.category);
+    const windowInfo = autoAuthorize
+      ? computeMemberValidityWindow(member.validUntil, billingCycle, paidAt)
+      : null;
+
+    const payType = dto.type || (member.lastPaidAt ? 'RENEWAL' : 'INITIAL');
+    const amount = dto.amount !== undefined ? dto.amount : Number(member.fee || 0);
+    const nextVerification = autoAuthorize ? 'AUTHORIZED' : 'PENDING_VERIFICATION';
+    const paymentCategory = dto.paymentCategory?.trim() || 'CASH';
+    const paymentChannel = dto.paymentChannel?.trim() || 'Cash / Office Receipt';
+
+    const payment = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.memberPayment.create({
+        data: {
+          memberDbId: member.id,
+          memberId: member.memberId,
+          type: payType,
+          periodLabel: windowInfo?.periodLabel || (payType === 'RENEWAL' ? 'Annual Renewal' : 'Initial Fee'),
+          amount,
+          paymentCategory,
+          paymentChannel,
+          accountPaidTo: dto.accountPaidTo?.trim() || null,
+          senderAccount: dto.senderAccount?.trim() || null,
+          trxId: dto.trxId?.trim() || `OFF-${Date.now().toString(36).toUpperCase()}`,
+          receipt: dto.receipt || null,
+          verificationStatus: nextVerification,
+          verificationNote: dto.note?.trim() || null,
+          verifiedAt: autoAuthorize ? paidAt : null,
+          verifiedByEmail: autoAuthorize ? actor?.email ?? null : null,
+          periodStart: windowInfo?.periodStart ?? null,
+          periodEnd: windowInfo?.periodEnd ?? null,
+        },
+      });
+      await tx.member.update({
+        where: { id: member.id },
+        data: {
+          billingCycle,
+          paymentCategory,
+          paymentChannel,
+          accountPaidTo: created.accountPaidTo,
+          senderAccount: created.senderAccount,
+          trxId: created.trxId,
+          receipt: created.receipt,
+          verificationStatus: nextVerification,
+          verificationNote: created.verificationNote,
+          ...(autoAuthorize
+            ? {
+                verifiedAt: paidAt,
+                verifiedByEmail: actor?.email ?? null,
+                lastPaidAt: paidAt,
+                validUntil: windowInfo?.validUntil ?? null,
+              }
+            : {}),
+        },
+      });
+      return created;
+    });
+
+    await this.auditService.log(actor, {
+      action: autoAuthorize ? 'PAYMENT_AUTHORIZED' : 'MEMBER_PAYMENT_RECORDED',
+      targetType: 'Member',
+      targetId: member.memberId,
+      summary: `Recorded ${payType.toLowerCase()} fee ৳${amount} (${paymentChannel}) for ${member.fullName} (${member.memberId}) — ${nextVerification}`,
+    });
+
+    return {
+      success: true,
+      payment,
+      lastPaidAt: autoAuthorize ? paidAt : member.lastPaidAt,
+      validUntil: autoAuthorize ? windowInfo?.validUntil ?? null : member.validUntil,
+    };
+  }
+
+  async adminRemove(id: string, actor?: AdminTokenPayload) {
     const member = await this.prisma.member.findUnique({ where: { id } });
     if (!member) throw new NotFoundException('Member not found');
     await this.prisma.member.delete({ where: { id } });
+    await this.auditService.log(actor, {
+      action: 'MEMBER_DELETE',
+      targetType: 'Member',
+      targetId: member.memberId,
+      summary: `Deleted member ${member.fullName} (${member.memberId})`,
+    });
     return { success: true };
   }
 
@@ -355,19 +817,127 @@ export class MembersService {
     if (dto.consent !== undefined && dto.consent !== true) {
       throw new BadRequestException('Consent to the declaration is required');
     }
-    if (!dto.bkashTrxId || !dto.receipt) {
-      throw new BadRequestException('bKash transaction ID and payment receipt are required');
+    const slug = dto.slug?.trim() || 'saint-martin-trip-2026';
+    const tag = dto.tag?.trim() || (slug === 'saint-martin-trip-2026' ? 'saintmartin' : slug);
+
+    const activity = await this.prisma.activity.findFirst({
+      where: dto.activityId ? { id: dto.activityId } : { slug },
+    });
+
+    if (activity && !activity.registrationEnabled) {
+      throw new BadRequestException('Registration is currently closed for this event');
     }
-    if (!dto.paymentType) {
-      throw new BadRequestException('A payment type must be selected');
+    if (activity?.registrationDeadline && new Date() > activity.registrationDeadline) {
+      throw new BadRequestException('The registration deadline for this event has passed');
     }
-    const VALID_PAYMENT_TYPES = ['full_6250', 'full_7250', 'advance_2000'];
-    if (!VALID_PAYMENT_TYPES.includes(dto.paymentType)) {
-      throw new BadRequestException('Invalid payment type selected');
+
+    const tiers = Array.isArray(activity?.ticketTiers)
+      ? (activity.ticketTiers as Array<{
+          id: string;
+          nameEn: string;
+          price?: number;
+          capacity?: number | null;
+        }>)
+      : [];
+    const selectedTier = dto.tierId ? tiers.find((t) => t.id === dto.tierId) : undefined;
+    if (dto.tierId && tiers.length > 0 && !selectedTier) {
+      throw new BadRequestException('Selected ticket tier was not found');
     }
-    if (!isValidReceipt(dto.receipt)) {
+
+    let isWaitlisted = false;
+    let initialStatus = 'NEW';
+
+    if (activity) {
+      const existingActive = await this.prisma.registration.findMany({
+        where: {
+          OR: [{ activityId: activity.id }, { slug: activity.slug }],
+          status: { in: ['NEW', 'APPROVED'] },
+          isWaitlisted: false,
+        },
+        select: { tierId: true },
+      });
+      const globalFull = Boolean(activity.capacity && existingActive.length >= activity.capacity);
+      const tierCount = selectedTier
+        ? existingActive.filter((r) => r.tierId === selectedTier.id).length
+        : 0;
+      const tierFull = Boolean(selectedTier?.capacity && tierCount >= selectedTier.capacity);
+
+      if (globalFull || tierFull) {
+        if (activity.waitlistEnabled) {
+          isWaitlisted = true;
+          initialStatus = 'WAITLISTED';
+        } else {
+          throw new BadRequestException(
+            tierFull ? `The "${selectedTier?.nameEn}" tier is sold out` : 'Event registration capacity is full',
+          );
+        }
+      }
+    }
+
+    const formSchema = (activity?.formSchema ?? null) as {
+      fields?: Array<{
+        id: string;
+        type: string;
+        labelEn: string;
+        required?: boolean;
+        tierIds?: string[];
+        condition?: { fieldId: string; operator?: string; value: string };
+      }>;
+    } | null;
+
+    const answers = dto.answers && typeof dto.answers === 'object' ? dto.answers : {};
+    if (formSchema?.fields && Array.isArray(formSchema.fields)) {
+      for (const field of formSchema.fields) {
+        if (field.tierIds && field.tierIds.length > 0 && selectedTier && !field.tierIds.includes(selectedTier.id)) {
+          continue;
+        }
+        if (field.condition?.fieldId) {
+          const depVal = String(answers[field.condition.fieldId] ?? '');
+          const op = field.condition.operator || 'equals';
+          const matches = op === 'not_equals' ? depVal !== field.condition.value : depVal === field.condition.value;
+          if (!matches) continue;
+        }
+        if (field.required) {
+          const val = answers[field.id];
+          const empty =
+            val === undefined ||
+            val === null ||
+            (typeof val === 'string' && !val.trim()) ||
+            (typeof val === 'boolean' && val !== true) ||
+            (Array.isArray(val) && val.length === 0);
+          if (empty) {
+            throw new BadRequestException(`Please complete required field: ${field.labelEn}`);
+          }
+        }
+      }
+    }
+
+    const ticketAmount = selectedTier
+      ? Number(selectedTier.price || 0)
+      : Number(dto.ticketAmount || 0);
+    const donationAmount = Math.max(0, Number(dto.donationAmount || 0));
+    const baseAmount = ticketAmount + donationAmount;
+    const feeCovered = Boolean(dto.feeCovered && activity?.feeCoverageEnabled && baseAmount > 0);
+    const feeRate = Number(activity?.feePercent || 1.85);
+    const feeExtra = feeCovered ? Math.round(baseAmount * (feeRate / 100) * 100) / 100 : 0;
+    const totalAmount = Math.round((baseAmount + feeExtra) * 100) / 100;
+
+    const paymentType =
+      selectedTier?.id || dto.paymentType?.trim() || (totalAmount > 0 ? 'bkash' : 'free');
+    const requiresPayment = !isWaitlisted && (activity ? totalAmount > 0 : paymentType !== 'free');
+
+    if (requiresPayment && (!dto.bkashTrxId?.trim() || !dto.receipt)) {
+      throw new BadRequestException('Payment Transaction ID / Reference and receipt screenshot are required');
+    }
+    if (dto.receipt && !isValidReceipt(dto.receipt)) {
       throw new BadRequestException('Receipt must be a PNG/JPG/WebP image or PDF under 5MB');
     }
+    if (dto.bkashTrxId?.trim()) {
+      await assertTrxIdNotAlreadyAuthorized(this.prisma, dto.bkashTrxId);
+    }
+
+    const checkInCode = `VBT-${randomBytes(4).toString('hex').toUpperCase()}`;
+
     try {
       const registration = await this.prisma.registration.create({
         data: {
@@ -381,28 +951,55 @@ export class MembersService {
           reference: dto.reference?.trim(),
           fbProfile: dto.fbProfile?.trim(),
           photo: dto.photo || null,
-          paymentType: dto.paymentType,
-          bkashTrxId: dto.bkashTrxId.trim(),
-          receipt: dto.receipt,
+          paymentType,
+          tierId: selectedTier?.id || dto.tierId || null,
+          tierName: selectedTier?.nameEn || dto.tierName || null,
+          ticketAmount: activity || dto.ticketAmount !== undefined ? ticketAmount : null,
+          donationAmount: donationAmount > 0 ? donationAmount : null,
+          feeCovered,
+          totalAmount: totalAmount > 0 ? totalAmount : null,
+          paymentCategory: dto.paymentCategory?.trim() || (requiresPayment ? 'MOBILE_BANKING' : null),
+          paymentChannel: dto.paymentChannel?.trim() || (requiresPayment ? 'bKash' : null),
+          accountPaidTo: dto.accountPaidTo?.trim() || null,
+          senderAccount: dto.senderAccount?.trim() || null,
+          bkashTrxId: dto.bkashTrxId?.trim() || null,
+          receipt: dto.receipt || null,
+          verificationStatus:
+            requiresPayment || dto.bkashTrxId?.trim() || dto.receipt
+              ? 'PENDING_VERIFICATION'
+              : 'NOT_REQUIRED',
+          answers: Object.keys(answers).length > 0 ? (answers as Prisma.InputJsonValue) : Prisma.JsonNull,
+          tributeName: dto.tributeName?.trim() || null,
+          newsletterOptIn: Boolean(dto.newsletterOptIn),
+          isWaitlisted,
+          checkInCode,
           consent: dto.consent ?? true,
-          slug: dto.slug || 'saint-martin-trip-2026',
-          tag: dto.tag || 'saintmartin',
+          status: initialStatus,
+          activityId: activity?.id || dto.activityId || null,
+          slug,
+          tag,
         },
       });
       return {
         success: true,
         id: registration.id,
         tag: registration.tag,
-        message:
-          'Registration recorded. Our team will verify your payment and contact you shortly to confirm your seat.',
+        checkInCode: registration.checkInCode,
+        isWaitlisted: registration.isWaitlisted,
+        totalAmount: registration.totalAmount ? Number(registration.totalAmount) : 0,
+        message: isWaitlisted
+          ? 'Event capacity is full — you have been placed on the priority waitlist.'
+          : requiresPayment
+            ? 'Registration recorded. Our team will verify your payment and confirm your pass shortly.'
+            : 'Registration confirmed! Save your Check-In Pass code for event entry.',
       };
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
         const target = (e.meta?.target as string[] | undefined) ?? [];
         throw new BadRequestException(
           target.includes('email')
-            ? 'This email address has already been used for a registration.'
-            : 'This mobile number has already been used for a registration. A single phone number can register only once.',
+            ? 'This email address is already registered for this event.'
+            : 'This mobile number is already registered for this event.',
         );
       }
       throw e;
@@ -440,6 +1037,7 @@ export class MembersService {
           id: true,
           slug: true,
           tag: true,
+          activityId: true,
           name: true,
           mobile: true,
           email: true,
@@ -451,8 +1049,28 @@ export class MembersService {
           fbProfile: true,
           photo: true,
           paymentType: true,
+          tierId: true,
+          tierName: true,
+          ticketAmount: true,
+          donationAmount: true,
+          feeCovered: true,
+          totalAmount: true,
+          paymentCategory: true,
+          paymentChannel: true,
+          accountPaidTo: true,
+          senderAccount: true,
           bkashTrxId: true,
           receipt: true,
+          verificationStatus: true,
+          verificationNote: true,
+          verifiedAt: true,
+          verifiedByEmail: true,
+          answers: true,
+          tributeName: true,
+          newsletterOptIn: true,
+          isWaitlisted: true,
+          checkInCode: true,
+          checkedInAt: true,
           adminNote: true,
           approvedAt: true,
           status: true,
@@ -464,16 +1082,72 @@ export class MembersService {
     return { items, total, page, pageSize };
   }
 
-  async adminSetRegistrationStatus(id: string, status: string, note?: string) {
+  async adminGetRegistration(id: string) {
     const registration = await this.prisma.registration.findUnique({ where: { id } });
     if (!registration) throw new NotFoundException('Registration not found');
+    return registration;
+  }
+
+  async adminUpdateRegistration(
+    id: string,
+    dto: RegistrationUpdateDto,
+    actor?: AdminTokenPayload,
+  ) {
+    const existing = await this.prisma.registration.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Registration not found');
+    const updated = await this.prisma.registration.update({
+      where: { id },
+      data: {
+        name: dto.name,
+        mobile: dto.mobile,
+        email: dto.email?.toLowerCase(),
+        emergency: dto.emergency,
+        organization: dto.organization,
+        address: dto.address,
+        bkashTrxId: dto.bkashTrxId,
+        adminNote: dto.adminNote,
+      },
+    });
+    await this.auditService.log(actor, {
+      action: 'REGISTRATION_UPDATE',
+      targetType: 'Registration',
+      targetId: id,
+      summary: `Updated registration for ${updated.name} (${updated.mobile})`,
+    });
+    return { success: true, id: updated.id };
+  }
+
+  async adminSetRegistrationStatus(
+    id: string,
+    status: string,
+    note?: string,
+    actor?: AdminTokenPayload,
+  ) {
+    const registration = await this.prisma.registration.findUnique({ where: { id } });
+    if (!registration) throw new NotFoundException('Registration not found');
+    const verificationStatus =
+      status === 'APPROVED'
+        ? 'AUTHORIZED'
+        : status === 'REJECTED'
+          ? 'REJECTED'
+          : registration.verificationStatus;
     const updated = await this.prisma.registration.update({
       where: { id },
       data: {
         status,
         adminNote: note,
         approvedAt: status === 'APPROVED' ? new Date() : null,
+        verificationStatus,
+        verificationNote: note ?? registration.verificationNote,
+        verifiedAt: status === 'APPROVED' || status === 'REJECTED' ? new Date() : null,
+        verifiedByEmail: actor?.email ?? null,
       },
+    });
+    await this.auditService.log(actor, {
+      action: 'REGISTRATION_STATUS',
+      targetType: 'Registration',
+      targetId: updated.id,
+      summary: `Set registration for ${updated.name} (${updated.mobile}) to ${status}${note ? ` — "${note}"` : ''}`,
     });
     return {
       success: true,
@@ -497,10 +1171,61 @@ export class MembersService {
     };
   }
 
-  async adminRemoveRegistration(id: string) {
+  async adminCheckInRegistration(id: string, checkedIn: boolean, actor?: AdminTokenPayload) {
+    const registration = await this.prisma.registration.findUnique({ where: { id } });
+    if (!registration) throw new NotFoundException('Registration not found');
+    const updated = await this.prisma.registration.update({
+      where: { id },
+      data: {
+        checkedInAt: checkedIn ? new Date() : null,
+      },
+    });
+    await this.auditService.log(actor, {
+      action: 'REGISTRATION_CHECKIN',
+      targetType: 'Registration',
+      targetId: updated.id,
+      summary: `${checkedIn ? 'Checked in' : 'Cleared check-in for'} ${updated.name} (${updated.checkInCode || updated.id.slice(0, 8)})`,
+    });
+    return { success: true, id: updated.id, checkedInAt: updated.checkedInAt };
+  }
+
+  async adminCheckInByCode(code: string, actor?: AdminTokenPayload) {
+    const clean = code.trim().toUpperCase();
+    if (!clean) throw new BadRequestException('Check-in code is required');
+    const registration = await this.prisma.registration.findFirst({
+      where: { OR: [{ checkInCode: clean }, { id: clean }] },
+    });
+    if (!registration) throw new NotFoundException(`No registration found matching code "${clean}"`);
+    if (registration.status === 'REJECTED') {
+      throw new BadRequestException('This registration was declined and cannot check in');
+    }
+    const updated = await this.prisma.registration.update({
+      where: { id: registration.id },
+      data: { checkedInAt: registration.checkedInAt || new Date() },
+    });
+    await this.auditService.log(actor, {
+      action: 'REGISTRATION_CHECKIN',
+      targetType: 'Registration',
+      targetId: updated.id,
+      summary: `Checked in ${updated.name} via pass code ${clean}`,
+    });
+    return {
+      success: true,
+      alreadyCheckedIn: Boolean(registration.checkedInAt),
+      registration: updated,
+    };
+  }
+
+  async adminRemoveRegistration(id: string, actor?: AdminTokenPayload) {
     const registration = await this.prisma.registration.findUnique({ where: { id } });
     if (!registration) throw new NotFoundException('Registration not found');
     await this.prisma.registration.delete({ where: { id } });
+    await this.auditService.log(actor, {
+      action: 'REGISTRATION_DELETE',
+      targetType: 'Registration',
+      targetId: id,
+      summary: `Deleted registration for ${registration.name} (${registration.mobile})`,
+    });
     return { success: true };
   }
 }

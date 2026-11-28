@@ -12,7 +12,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { AdminGuard } from '../admin/admin.guard';
+import { AdminGuard, AdminTokenPayload } from '../admin/admin.guard';
 import {
   ForgotPasswordDto,
   ResetPasswordDto,
@@ -68,27 +68,34 @@ export class AuthController {
   @Post('admin/users')
   @ApiBearerAuth()
   @UseGuards(AdminGuard)
-  createUser(@Body() dto: UserUpsertDto) {
-    return this.authService.adminCreateUser({
-      name: dto.name,
-      email: dto.email,
-      role: dto.role,
-      phone: dto.phone,
-      password: dto.password ?? '',
-    });
+  createUser(@Body() dto: UserUpsertDto, @Req() req: { admin: AdminTokenPayload }) {
+    return this.authService.adminCreateUser(
+      {
+        name: dto.name,
+        email: dto.email,
+        role: dto.role,
+        phone: dto.phone,
+        password: dto.password ?? '',
+      },
+      req.admin,
+    );
   }
 
   @Put('admin/users/:id')
   @ApiBearerAuth()
   @UseGuards(AdminGuard)
-  updateUser(@Param('id') id: string, @Body() dto: UserUpsertDto) {
-    return this.authService.adminUpdateUser(id, dto);
+  updateUser(
+    @Param('id') id: string,
+    @Body() dto: UserUpsertDto,
+    @Req() req: { admin: AdminTokenPayload },
+  ) {
+    return this.authService.adminUpdateUser(id, dto, req.admin);
   }
 
   @Delete('admin/users/:id')
   @ApiBearerAuth()
   @UseGuards(AdminGuard)
-  removeUser(@Param('id') id: string) {
-    return this.authService.adminRemoveUser(id);
+  removeUser(@Param('id') id: string, @Req() req: { admin: AdminTokenPayload }) {
+    return this.authService.adminRemoveUser(id, req.admin);
   }
 }

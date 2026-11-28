@@ -10,6 +10,8 @@ import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 interface MembershipRow {
+  donations?: { id: string; txnId: string | null; amount: string | number; type: string;
+    paymentChannel: string | null; verifiedAt: string | null; createdAt: string }[];
   memberId: string;
   category: string;
   categoryLabelEn?: string;
@@ -103,7 +105,7 @@ export function AccountPanel() {
             <span className="mt-1 inline-block rounded-full bg-[var(--color-royal-light)] px-3 py-0.5 text-xs font-bold text-[var(--color-royal)]">
               {user.role}
             </span>
-            {user.role === 'ADMIN' && (
+            {(user.role === 'ADMIN' || user.role === 'SUPER_ADMIN') && (
               <Link
                 href="/admin"
                 className="mt-1 ml-2 inline-block rounded-full bg-[var(--color-royal)] px-3 py-0.5 text-xs font-bold text-white hover:bg-[var(--color-royal-dark)]"
@@ -158,6 +160,26 @@ export function AccountPanel() {
           </div>
         )}
       </div>
+
+      <section className="rounded-2xl border border-black/5 bg-white p-6 shadow-[var(--shadow-card)]">
+        <h2 className="text-lg font-bold">{bn ? 'সদস্যপদে যুক্ত যাচাইকৃত দান' : 'Verified member donations'}</h2>
+        <p className="mt-2 text-sm text-[var(--color-ink-soft)]">
+          {bn ? 'অ্যাডমিন পেমেন্ট ও সদস্য আইডি নিশ্চিত করার পর অতিথি হিসেবে করা দান এখানে দেখাবে।'
+            : 'Guest donations appear here after an admin verifies the payment and confirms your membership.'}
+        </p>
+        <ul className="mt-4 space-y-3">
+          {members.flatMap((m) => (m.donations || []).map((donation) => (
+            <li key={donation.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-black/5 bg-[var(--color-mist)] p-4">
+              <div>
+                <p className="font-mono text-sm font-bold">{donation.txnId || donation.id}</p>
+                <p className="text-xs text-[var(--color-ink-soft)]">{m.memberId} • {donation.paymentChannel || donation.type}</p>
+                <p className="text-xs text-[var(--color-ink-muted)]">{new Date(donation.verifiedAt || donation.createdAt).toLocaleDateString()}</p>
+              </div>
+              <span className="font-bold text-[var(--color-primary-dark)]">৳{Number(donation.amount).toLocaleString()}</span>
+            </li>
+          )))}
+        </ul>
+      </section>
     </div>
   );
 }

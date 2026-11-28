@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 
@@ -7,11 +7,15 @@ export function SectionHeader({
   subtitle,
   light = false,
   className,
+  titleStyle,
+  subtitleStyle,
 }: {
   title: string;
   subtitle?: string;
   light?: boolean;
   className?: string;
+  titleStyle?: CSSProperties;
+  subtitleStyle?: CSSProperties;
 }) {
   return (
     <div className={cn('mx-auto max-w-2xl text-center', className)}>
@@ -20,6 +24,7 @@ export function SectionHeader({
           'text-balance text-3xl font-semibold tracking-tight sm:text-4xl',
           light ? 'text-white' : 'text-[var(--color-ink)]',
         )}
+        style={titleStyle}
       >
         {title}
       </h2>
@@ -29,6 +34,7 @@ export function SectionHeader({
             'mx-auto mt-3 max-w-xl text-base leading-relaxed',
             light ? 'text-white/70' : 'text-[var(--color-ink-soft)]',
           )}
+          style={subtitleStyle}
         >
           {subtitle}
         </p>
@@ -43,6 +49,7 @@ export function Button({
   variant = 'primary',
   size = 'md',
   className,
+  style,
   onClick,
   type = 'button',
   disabled,
@@ -53,6 +60,7 @@ export function Button({
   variant?: 'primary' | 'outline' | 'ghost' | 'gold' | 'white';
   size?: 'sm' | 'md' | 'lg';
   className?: string;
+  style?: CSSProperties;
   onClick?: () => void;
   type?: 'button' | 'submit';
   disabled?: boolean;
@@ -81,21 +89,21 @@ export function Button({
     const external = /^(https?:|mailto:|tel:)/.test(href);
     if (external) {
       return (
-        <a href={href} className={base} target="_blank" rel="noreferrer">
+        <a href={href} className={base} style={style} target="_blank" rel="noreferrer">
           {icon}
           {children}
         </a>
       );
     }
     return (
-      <Link href={href} className={base}>
+      <Link href={href} className={base} style={style}>
         {icon}
         {children}
       </Link>
     );
   }
   return (
-    <button type={type} onClick={onClick} disabled={disabled} className={base}>
+    <button type={type} onClick={onClick} disabled={disabled} className={base} style={style}>
       {icon}
       {children}
     </button>

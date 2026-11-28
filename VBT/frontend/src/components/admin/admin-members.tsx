@@ -9,10 +9,15 @@ import {
   FileText,
   Loader2,
   Printer,
+  Plus,
+  QrCode,
   Search,
   Trash2,
+  UserCheck,
+  X,
   XCircle,
 } from 'lucide-react';
+import { QrCodeBox } from '@/components/qr-code-box';
 import { adminFetch } from '@/lib/admin-api';
 import { cn } from '@/lib/utils';
 
@@ -63,6 +68,7 @@ interface RegistrationRow {
   id: string;
   slug: string;
   tag: string;
+  activityId?: string | null;
   name: string;
   mobile: string;
   email: string | null;
@@ -74,8 +80,20 @@ interface RegistrationRow {
   fbProfile: string | null;
   photo: string | null;
   paymentType: string | null;
+  tierId?: string | null;
+  tierName?: string | null;
+  ticketAmount?: string | number | null;
+  donationAmount?: string | number | null;
+  feeCovered?: boolean;
+  totalAmount?: string | number | null;
   bkashTrxId: string | null;
   receipt: string | null;
+  answers?: Record<string, unknown> | null;
+  tributeName?: string | null;
+  newsletterOptIn?: boolean;
+  isWaitlisted?: boolean;
+  checkInCode?: string | null;
+  checkedInAt?: string | null;
   adminNote: string | null;
   approvedAt: string | null;
   status: string;
@@ -89,11 +107,11 @@ interface RegistrationListResponse {
   pageSize: number;
 }
 
-type Source = 'membership' | 'saintmartin';
+type Source = 'membership' | 'registrations';
 
 const SOURCES: Array<{ key: Source; label: string; hint: string }> = [
   { key: 'membership', label: 'Membership', hint: 'Membership applications' },
-  { key: 'saintmartin', label: 'Saint Martin Trip', hint: 'Landing page registrations tagged "saintmartin"' },
+  { key: 'registrations', label: 'Event Registrations', hint: 'Registrations from all landing page campaigns' },
 ];
 
 const FILTERS: Array<{ key: string; label: string }> = [
@@ -109,6 +127,8 @@ function categoryLabel(m: MemberRow): string {
 
 function paymentTypeLabel(v: string | null): string {
   switch (v) {
+    case 'free':
+      return 'Free Registration';
     case 'full_6250':
       return 'Full — ৳6,250';
     case 'full_7250':
@@ -116,13 +136,15 @@ function paymentTypeLabel(v: string | null): string {
     case 'advance_2000':
       return 'Advance — ৳2,000';
     default:
-      return '—';
+      return v || '—';
   }
 }
 
 export function AdminMembers() {
   const [source, setSource] = useState<Source>('membership');
   const [status, setStatus] = useState('');
+  const [regTag, setRegTag] = useState('');
+  const [regTags, setRegTags] = useState<Record<string, number>>({});
   const [search, setSearch] = useState('');
   const [list, setList] = useState<ListResponse>({ items: [], total: 0, page: 1, pageSize: 50 });
   const [regList, setRegList] = useState<RegistrationListResponse>({ items: [], total: 0, page: 1, pageSize: 50 });
@@ -131,6 +153,20 @@ export function AdminMembers() {
   const [detail, setDetail] = useState<MemberDetail | null>(null);
   const [regDetail, setRegDetail] = useState<RegistrationRow | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [checkInInput, setCheckInInput] = useState('');
+  const [checkInMsg, setCheckInMsg] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [savingNew, setSavingNew] = useState(false);
+  const [newMember, setNewMember] = useState({
+    category: 'general',
+    fullName: '',
+    mobile: '',
+    email: '',
+    status: 'APPROVED',
+    presentAddress: '',
+    profession: '',
+    adminNote: '',
+  });
 
   const load = useCallback(() => {
     setLoading(true);
@@ -144,14 +180,20 @@ export function AdminMembers() {
         .catch((e) => setError((e as Error).message))
         .finally(() => setLoading(false));
     } else {
-      params.set('tag', 'saintmartin');
+      if (regTag) params.set('tag', regTag);
       if (search) params.set('search', search);
-      adminFetch<RegistrationListResponse>(`/admin/registrations?${params.toString()}`)
-        .then(setRegList)
+      Promise.all([
+        adminFetch<RegistrationListResponse>(`/admin/registrations?${params.toString()}`),
+        adminFetch<{ total: number; byTag: Record<string, number> }>('/admin/registrations/stats').catch(() => null),
+      ])
+        .then(([listData, statsData]) => {
+          setRegList(listData);
+          if (statsData?.byTag) setRegTags(statsData.byTag);
+        })
         .catch((e) => setError((e as Error).message))
         .finally(() => setLoading(false));
     }
-  }, [source, status, search]);
+  }, [source, status, regTag, search]);
 
   useEffect(() => {
     load();
@@ -220,6 +262,48 @@ export function AdminMembers() {
     }
   };
 
+  const toggleCheckIn = async (row: RegistrationRow) => {
+    setBusyId(row.id);
+    setCheckInMsg('');
+    try {
+      const nextCheckedIn = !row.checkedInAt;
+      const res = await adminFetch<{ checkedInAt: string | null }>(`/admin/registrations/${row.id}/check-in`, {
+        method: 'PUT',
+        body: JSON.stringify({ checkedIn: nextCheckedIn }),
+      });
+      setRegDetail((d) => (d && d.id === row.id ? { ...d, checkedInAt: res.checkedInAt } : d));
+      load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const checkInByCode = async () => {
+    if (!checkInInput.trim()) return;
+    setCheckInMsg('');
+    setError('');
+    try {
+      const res = await adminFetch<{ alreadyCheckedIn: boolean; registration: RegistrationRow }>(
+        '/admin/registrations/check-in-code',
+        {
+          method: 'POST',
+          body: JSON.stringify({ code: checkInInput.trim() }),
+        },
+      );
+      setCheckInMsg(
+        res.alreadyCheckedIn
+          ? `${res.registration.name} (${res.registration.checkInCode}) was already checked in.`
+          : `Checked in ${res.registration.name} (${res.registration.checkInCode})!`,
+      );
+      setCheckInInput('');
+      load();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
   const photoSrc = detail?.photo;
   const photoHref = photoSrc && /^data:image/.test(photoSrc) ? photoSrc : undefined;
 
@@ -243,11 +327,34 @@ export function AdminMembers() {
         ]),
       };
     }
+    const answerKeys = Array.from(
+      new Set(
+        regList.items.flatMap((r) => (r.answers && typeof r.answers === 'object' ? Object.keys(r.answers) : [])),
+      ),
+    );
     return {
-      name: `vbt-saintmartin-${stamp}`,
-      headers: ['ID', 'Name', 'Email', 'Organization', 'Mobile', 'Emergency', 'Blood Group', 'Address', 'Reference', 'FB Profile', 'Payment Type', 'bKash TrxID', 'Tag', 'Status', 'Registered'],
+      name: `vbt-registrations-${regTag || 'all'}-${stamp}`,
+      headers: [
+        'Pass Code',
+        'Name',
+        'Email',
+        'Organization',
+        'Mobile',
+        'Emergency',
+        'Blood Group',
+        'Address',
+        'Ticket Tier',
+        'Total (BDT)',
+        'bKash TrxID',
+        'Tribute',
+        'Tag',
+        'Status',
+        'Checked In',
+        'Registered',
+        ...answerKeys,
+      ],
       rows: regList.items.map((r) => [
-        r.id.slice(0, 8),
+        r.checkInCode || r.id.slice(0, 8),
         r.name,
         r.email ?? '',
         r.organization ?? '',
@@ -255,13 +362,20 @@ export function AdminMembers() {
         r.emergency ?? '',
         r.bloodGroup ?? '',
         r.address ?? '',
-        r.reference ?? '',
-        r.fbProfile ?? '',
-        paymentTypeLabel(r.paymentType),
+        r.tierName ?? paymentTypeLabel(r.paymentType),
+        r.totalAmount != null ? String(r.totalAmount) : '',
         r.bkashTrxId ?? '',
+        r.tributeName ?? '',
         r.tag,
-        r.status,
+        r.isWaitlisted ? 'WAITLISTED' : r.status,
+        r.checkedInAt ? new Date(r.checkedInAt).toLocaleString() : 'No',
         new Date(r.createdAt).toLocaleString(),
+        ...answerKeys.map((k) => {
+          const val = r.answers?.[k];
+          if (Array.isArray(val)) return val.join('; ');
+          if (typeof val === 'boolean') return val ? 'Yes' : 'No';
+          return val != null ? String(val) : '';
+        }),
       ]),
     };
   };
@@ -284,12 +398,56 @@ export function AdminMembers() {
 
   const exportPdf = () => window.print();
 
+  const createMember = async () => {
+    setSavingNew(true);
+    setError('');
+    try {
+      await adminFetch('/admin/members', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...newMember,
+          presentAddress: newMember.presentAddress || undefined,
+          profession: newMember.profession || undefined,
+          adminNote: newMember.adminNote || undefined,
+        }),
+      });
+      setCreating(false);
+      setNewMember({
+        category: 'general',
+        fullName: '',
+        mobile: '',
+        email: '',
+        status: 'APPROVED',
+        presentAddress: '',
+        profession: '',
+        adminNote: '',
+      });
+      load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSavingNew(false);
+    }
+  };
+
   return (
     <div>
-      <h1 className="text-2xl font-bold">Members &amp; Registrations</h1>
-      <p className="mt-1 text-sm text-[var(--color-ink-soft)]">
-        Review membership applications and landing page trip registrations.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">Members &amp; Registrations</h1>
+          <p className="mt-1 text-sm text-[var(--color-ink-soft)]">
+            Review membership applications and landing page trip registrations.
+          </p>
+        </div>
+        {source === 'membership' ? (
+          <button
+            onClick={() => setCreating(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-[var(--color-primary)] px-5 py-2.5 text-sm font-bold text-white hover:bg-[var(--color-primary-dark)] print:hidden"
+          >
+            <Plus size={16} /> New member
+          </button>
+        ) : null}
+      </div>
 
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <div className="flex flex-wrap gap-1 rounded-xl bg-white p-1 shadow-[var(--shadow-card)]">
@@ -326,7 +484,40 @@ export function AdminMembers() {
               </button>
             ))}
           </div>
-        ) : null}
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={regTag}
+              onChange={(e) => setRegTag(e.target.value)}
+              aria-label="Filter registrations by campaign tag"
+              className="rounded-xl border border-black/10 bg-white px-3.5 py-2.5 text-sm font-semibold text-[var(--color-ink-soft)] shadow-[var(--shadow-card)] outline-none focus:ring-2 focus:ring-[var(--color-primary-light)]"
+            >
+              <option value="">All Campaigns</option>
+              {Object.entries(regTags).map(([tag, count]) => (
+                <option key={tag} value={tag}>
+                  #{tag} ({count})
+                </option>
+              ))}
+            </select>
+            <div className="flex items-center gap-1 rounded-xl border border-black/10 bg-white p-1 shadow-[var(--shadow-card)]">
+              <QrCode size={15} className="ml-2 text-[var(--color-royal)]" />
+              <input
+                value={checkInInput}
+                onChange={(e) => setCheckInInput(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && checkInByCode()}
+                placeholder="Check-in code (VBT-…)"
+                className="w-36 bg-transparent px-2 py-1 text-xs font-mono uppercase outline-none"
+              />
+              <button
+                type="button"
+                onClick={checkInByCode}
+                className="rounded-lg bg-[var(--color-primary)] px-2.5 py-1 text-xs font-bold text-white"
+              >
+                Check In
+              </button>
+            </div>
+          </div>
+        )}
         <div className="relative min-w-56 flex-1">
           <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--color-ink-muted)]" />
           <input
@@ -335,7 +526,7 @@ export function AdminMembers() {
             placeholder={
               source === 'membership'
                 ? 'Search name, email, phone or ref…'
-                : 'Search trip registration name, phone or organization…'
+                : 'Search registration name, phone, email or organization…'
             }
             className="w-full rounded-xl border border-black/10 bg-white py-2.5 pl-10 pr-4 text-sm outline-none focus:ring-2 focus:ring-[var(--color-primary-light)]"
           />
@@ -365,6 +556,7 @@ export function AdminMembers() {
         </div>
       </div>
 
+      {checkInMsg ? <p className="mt-3 text-sm font-semibold text-[var(--color-primary-dark)]">{checkInMsg}</p> : null}
       {error ? <p className="mt-3 text-sm text-[var(--color-crimson)]">{error}</p> : null}
 
       {loading ? (
@@ -498,10 +690,25 @@ export function AdminMembers() {
                         </div>
                       )}
                     </td>
-                    <td className="px-4 py-3 font-mono text-xs font-bold text-[var(--color-royal)]">{r.id.slice(0, 8)}</td>
+                    <td className="px-4 py-3 font-mono text-xs font-bold text-[var(--color-royal)]">
+                      {r.checkInCode || r.id.slice(0, 8)}
+                      {r.checkedInAt ? (
+                        <p className="mt-0.5 text-[10px] font-sans font-bold text-[var(--color-primary-dark)]">Checked In</p>
+                      ) : null}
+                    </td>
                     <td className="px-4 py-3">
                       <p className="font-semibold">{r.name}</p>
-                      {r.organization ? <p className="text-xs text-[var(--color-ink-muted)]">{r.organization}</p> : null}
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                        <span className="rounded bg-[var(--color-mist)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--color-ink-soft)]">
+                          #{r.tag}
+                        </span>
+                        {r.tierName ? (
+                          <span className="rounded bg-[var(--color-primary-light)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--color-primary-dark)]">
+                            {r.tierName}
+                          </span>
+                        ) : null}
+                        {r.organization ? <span className="text-xs text-[var(--color-ink-muted)]">{r.organization}</span> : null}
+                      </div>
                     </td>
                     <td className="px-4 py-3">
                       {r.bloodGroup ? (
@@ -513,7 +720,9 @@ export function AdminMembers() {
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      <span className="text-xs font-semibold text-[var(--color-ink)]">{paymentTypeLabel(r.paymentType)}</span>
+                      <span className="text-xs font-semibold text-[var(--color-ink)]">
+                        {r.totalAmount != null ? `৳${Number(r.totalAmount).toLocaleString()}` : paymentTypeLabel(r.paymentType)}
+                      </span>
                       {r.bkashTrxId ? (
                         <p className="mt-0.5 font-mono text-xs font-bold text-[var(--color-primary-dark)]">{r.bkashTrxId}</p>
                       ) : null}
@@ -525,10 +734,16 @@ export function AdminMembers() {
                           'inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold',
                           r.status === 'APPROVED' && 'bg-[var(--color-primary-light)] text-[var(--color-primary-dark)]',
                           r.status === 'REJECTED' && 'bg-[var(--color-crimson-light)] text-[var(--color-crimson)]',
-                          r.status === 'NEW' && 'bg-[var(--color-gold-lighter)] text-[var(--color-gold-deep)]',
+                          (r.status === 'NEW' || r.status === 'WAITLISTED') && 'bg-[var(--color-gold-lighter)] text-[var(--color-gold-deep)]',
                         )}
                       >
-                        {r.status === 'APPROVED' ? 'Payment Confirmed' : r.status === 'REJECTED' ? 'Declined' : r.status}
+                        {r.status === 'APPROVED'
+                          ? 'Confirmed'
+                          : r.status === 'REJECTED'
+                            ? 'Declined'
+                            : r.isWaitlisted || r.status === 'WAITLISTED'
+                              ? 'Waitlisted'
+                              : r.status}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-xs text-[var(--color-ink-muted)]">
@@ -536,6 +751,19 @@ export function AdminMembers() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1.5">
+                        <button
+                          onClick={() => toggleCheckIn(r)}
+                          disabled={busyId === r.id || r.status === 'REJECTED'}
+                          className={cn(
+                            'rounded-lg p-2 transition',
+                            r.checkedInAt
+                              ? 'bg-[var(--color-primary)] text-white'
+                              : 'bg-[var(--color-mist)] text-[var(--color-ink-soft)] hover:text-[var(--color-primary)]',
+                          )}
+                          title={r.checkedInAt ? 'Checked in — click to undo' : 'Mark Checked In'}
+                        >
+                          <UserCheck size={15} />
+                        </button>
                         <button
                           onClick={() => setRegDetail(r)}
                           className="rounded-lg bg-[var(--color-mist)] p-2 text-[var(--color-ink-soft)] hover:text-[var(--color-royal)]"
@@ -558,7 +786,7 @@ export function AdminMembers() {
                 {regList.items.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="px-4 py-12 text-center text-sm text-[var(--color-ink-muted)]">
-                      No Saint Martin registrations yet.
+                      No event registrations match the current filter.
                     </td>
                   </tr>
                 ) : null}
@@ -573,7 +801,7 @@ export function AdminMembers() {
 
       {detail ? (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 backdrop-blur-sm">
-          <div className="mt-8 w-full max-w-2xl rounded-2xl bg-white p-6 shadow-2xl">
+          <div className="mt-8 w-full max-w-4xl rounded-2xl bg-white p-6 shadow-2xl sm:p-8">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 className="text-xl font-bold">{detail.fullName}</h2>
@@ -660,7 +888,7 @@ export function AdminMembers() {
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 backdrop-blur-sm print:static print:block print:overflow-visible print:bg-white print:p-0 print:backdrop-blur-none">
           <div
             id="reg-print-card"
-            className="mt-8 w-full max-w-2xl rounded-2xl bg-white p-6 shadow-2xl print:m-0 print:max-w-none print:rounded-none print:shadow-none"
+            className="mt-8 w-full max-w-4xl rounded-2xl bg-white p-6 shadow-2xl sm:p-8 print:m-0 print:max-w-none print:rounded-none print:shadow-none"
           >
             <div className="flex items-start justify-between gap-5">
               <div className="min-w-0">
@@ -694,21 +922,67 @@ export function AdminMembers() {
             </div>
 
             <div className="mt-6 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-              <DetailRow label="Status" value={regDetail.status} />
+              <DetailRow label="Status" value={regDetail.isWaitlisted ? `${regDetail.status} (Waitlist)` : regDetail.status} />
+              <DetailRow label="Pass / Check-In Code" value={regDetail.checkInCode || regDetail.id.slice(0, 8)} />
+              <DetailRow label="Checked In" value={regDetail.checkedInAt ? new Date(regDetail.checkedInAt).toLocaleString() : 'Not yet'} />
+              <DetailRow label="Ticket Tier" value={regDetail.tierName || paymentTypeLabel(regDetail.paymentType)} />
+              <DetailRow
+                label="Total / Donation"
+                value={
+                  regDetail.totalAmount != null
+                    ? `৳${Number(regDetail.totalAmount).toLocaleString()}${regDetail.donationAmount ? ` (incl. ৳${regDetail.donationAmount} gift)` : ''}${regDetail.feeCovered ? ' + fee covered' : ''}`
+                    : 'Free'
+                }
+              />
               <DetailRow label="Mobile" value={regDetail.mobile} />
               <DetailRow label="Email" value={regDetail.email || '—'} />
               <DetailRow label="Organization" value={regDetail.organization || '—'} />
               <DetailRow label="Blood group" value={regDetail.bloodGroup || '—'} />
               <DetailRow label="Emergency contact" value={regDetail.emergency || '—'} />
               <DetailRow label="Address" value={regDetail.address || '—'} />
-              <DetailRow label="Reference" value={regDetail.reference || '—'} />
-              <DetailRow label="FB profile" value={regDetail.fbProfile || '—'} />
+              <DetailRow label="Tribute Dedication" value={regDetail.tributeName || '—'} />
               <DetailRow label="bKash TrxID" value={regDetail.bkashTrxId || '—'} />
-              <DetailRow label="Payment type" value={paymentTypeLabel(regDetail.paymentType)} />
               <DetailRow label="Approved at" value={regDetail.approvedAt ? new Date(regDetail.approvedAt).toLocaleString() : '—'} />
               <DetailRow label="Admin note" value={regDetail.adminNote || '—'} />
               <DetailRow label="Registered" value={new Date(regDetail.createdAt).toLocaleString()} />
             </div>
+
+            {regDetail.checkInCode ? (
+              <div className="mt-5 flex items-center gap-4 rounded-xl border border-black/10 bg-[var(--color-mist)]/50 p-4">
+                <QrCodeBox value={regDetail.checkInCode} size={88} />
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wide text-[var(--color-ink-muted)]">
+                    Attendee Door Check-In Pass
+                  </p>
+                  <p className="mt-1 font-mono text-lg font-bold text-[var(--color-royal)]">{regDetail.checkInCode}</p>
+                  <button
+                    type="button"
+                    onClick={() => toggleCheckIn(regDetail)}
+                    disabled={busyId === regDetail.id || regDetail.status === 'REJECTED'}
+                    className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-primary)] px-3 py-1.5 text-xs font-bold text-white"
+                  >
+                    <UserCheck size={14} /> {regDetail.checkedInAt ? 'Clear Check-In' : 'Mark Checked In Now'}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {regDetail.answers && Object.keys(regDetail.answers).length > 0 ? (
+              <div className="mt-5 rounded-xl border border-black/10 p-4">
+                <p className="text-xs font-bold uppercase tracking-wide text-[var(--color-ink-muted)]">
+                  Custom Event Form Responses
+                </p>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {Object.entries(regDetail.answers).map(([k, v]) => (
+                    <DetailRow
+                      key={k}
+                      label={k}
+                      value={Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v ?? '—')}
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
             {regDetail.receipt ? (
               <div className="mt-5">
@@ -773,6 +1047,116 @@ export function AdminMembers() {
                 className="inline-flex items-center gap-2 rounded-xl bg-[var(--color-crimson-light)] px-5 py-2.5 text-sm font-bold text-[var(--color-crimson)] hover:bg-[var(--color-crimson)] hover:text-white"
               >
                 <Trash2 size={16} /> Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {creating ? (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 backdrop-blur-sm">
+          <div className="mt-6 w-full max-w-3xl rounded-2xl bg-white p-6 shadow-2xl sm:p-8">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-bold">New Member</h2>
+              <button
+                onClick={() => setCreating(false)}
+                className="rounded-lg bg-[var(--color-mist)] p-2 text-[var(--color-ink-soft)]"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="mt-5 space-y-3.5">
+              <label className="block text-sm font-semibold">
+                Category
+                <select
+                  value={newMember.category}
+                  onChange={(e) => setNewMember((m) => ({ ...m, category: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal outline-none focus:ring-2 focus:ring-[var(--color-primary-light)]"
+                >
+                  <option value="general">General Member</option>
+                  <option value="donor">Donor Member</option>
+                  <option value="lifetime">Lifetime Member</option>
+                  <option value="volunteer">Volunteer</option>
+                </select>
+              </label>
+              <label className="block text-sm font-semibold">
+                Full Name
+                <input
+                  value={newMember.fullName}
+                  onChange={(e) => setNewMember((m) => ({ ...m, fullName: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal outline-none focus:ring-2 focus:ring-[var(--color-primary-light)]"
+                  required
+                />
+              </label>
+              <label className="block text-sm font-semibold">
+                Mobile
+                <input
+                  value={newMember.mobile}
+                  onChange={(e) => setNewMember((m) => ({ ...m, mobile: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal outline-none focus:ring-2 focus:ring-[var(--color-primary-light)]"
+                  required
+                />
+              </label>
+              <label className="block text-sm font-semibold">
+                Email
+                <input
+                  type="email"
+                  value={newMember.email}
+                  onChange={(e) => setNewMember((m) => ({ ...m, email: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal outline-none focus:ring-2 focus:ring-[var(--color-primary-light)]"
+                  required
+                />
+              </label>
+              <label className="block text-sm font-semibold">
+                Status
+                <select
+                  value={newMember.status}
+                  onChange={(e) => setNewMember((m) => ({ ...m, status: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal outline-none focus:ring-2 focus:ring-[var(--color-primary-light)]"
+                >
+                  <option value="APPROVED">APPROVED</option>
+                  <option value="PENDING">PENDING</option>
+                  <option value="REJECTED">REJECTED</option>
+                </select>
+              </label>
+              <label className="block text-sm font-semibold">
+                Profession (optional)
+                <input
+                  value={newMember.profession}
+                  onChange={(e) => setNewMember((m) => ({ ...m, profession: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal outline-none focus:ring-2 focus:ring-[var(--color-primary-light)]"
+                />
+              </label>
+              <label className="block text-sm font-semibold">
+                Address (optional)
+                <input
+                  value={newMember.presentAddress}
+                  onChange={(e) => setNewMember((m) => ({ ...m, presentAddress: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal outline-none focus:ring-2 focus:ring-[var(--color-primary-light)]"
+                />
+              </label>
+              <label className="block text-sm font-semibold">
+                Admin Note (optional)
+                <input
+                  value={newMember.adminNote}
+                  onChange={(e) => setNewMember((m) => ({ ...m, adminNote: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal outline-none focus:ring-2 focus:ring-[var(--color-primary-light)]"
+                />
+              </label>
+            </div>
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                onClick={() => setCreating(false)}
+                className="rounded-xl border border-black/10 px-5 py-2.5 text-sm font-semibold text-[var(--color-ink-soft)]"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={createMember}
+                disabled={savingNew || !newMember.fullName || !newMember.mobile || !newMember.email}
+                className="inline-flex items-center gap-2 rounded-xl bg-[var(--color-primary)] px-5 py-2.5 text-sm font-bold text-white hover:bg-[var(--color-primary-dark)] disabled:opacity-60"
+              >
+                {savingNew ? <Loader2 size={15} className="animate-spin" /> : null} Save Member
               </button>
             </div>
           </div>

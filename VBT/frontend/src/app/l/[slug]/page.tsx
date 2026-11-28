@@ -94,10 +94,25 @@ export default async function LandingSlugPage({
             </div>
           </section>
         );
+      case 'gallery':
+        return (
+          <section key={index} className="section-pad-sm">
+            <div className="container-site max-w-4xl">
+              {heading ? <h2 className="text-2xl font-bold">{heading}</h2> : null}
+              {body ? <p className="mt-2 text-sm text-[var(--color-ink-soft)]">{body}</p> : null}
+              {s.image ? (
+                <div className="mt-5 overflow-hidden rounded-2xl border border-black/5 shadow-[var(--shadow-card)]">
+                  <img src={assetUrl(s.image)} alt={heading || title} className="w-full object-cover" />
+                </div>
+              ) : null}
+            </div>
+          </section>
+        );
       case 'form':
         return (
           <LandingFormSection
             key={index}
+            slug={page.slug}
             headingEn={s.headingEn}
             headingBn={s.headingBn}
             bodyEn={s.bodyEn}
@@ -105,6 +120,10 @@ export default async function LandingSlugPage({
             responseUrl={s.googleFormResponseUrl}
             formUrl={s.googleFormUrl}
             fbzx={s.fbzx}
+            requirePayment={s.requirePayment}
+            paymentOptions={s.paymentOptions}
+            declarationEn={s.declarationEn}
+            declarationBn={s.declarationBn}
           />
         );
       default:
@@ -118,7 +137,7 @@ export default async function LandingSlugPage({
   })();
 
   const heroSrc =
-    slug === 'saint-martin-trip-2026' ? assetUrl('/images/landing/saint-martin-hero.jpg') : coverSrc;
+    coverSrc || (slug === 'saint-martin-trip-2026' ? assetUrl('/images/landing/saint-martin-hero.jpg') : '');
 
   const hasForm = (page.sections || []).some((s) => s.type === 'form');
 
@@ -137,13 +156,13 @@ export default async function LandingSlugPage({
 
   return (
     <>
-      <section className="relative overflow-hidden border-b border-black/5 bg-[var(--color-primary-darker)] text-white">
+      <section className="page-hero-section relative overflow-hidden border-b border-black/5 bg-[var(--color-primary-darker)] text-white">
         {heroSrc ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={heroSrc} alt="" className="absolute inset-0 h-full w-full object-cover opacity-50" />
         ) : null}
         <div className="absolute inset-0 bg-gradient-to-b from-[var(--color-primary-darker)]/70 via-transparent to-transparent" />
-        <div className="container-site relative z-10 px-6 pt-32 pb-20 text-center sm:pt-40 sm:pb-28">
+        <div className="container-site relative z-10 px-6 pt-24 pb-10 text-center sm:pt-32 sm:pb-14">
           <span className="mb-4 inline-block rounded-full bg-white/15 px-4 py-1 text-xs font-bold uppercase tracking-widest">
             {lang === 'bn' ? 'ল্যান্ডিং পেজ' : 'Campaign'}
           </span>

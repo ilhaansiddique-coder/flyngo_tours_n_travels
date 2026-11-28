@@ -16,8 +16,8 @@ export default async function GetInvolvedPage({
         title={lang === 'bn' ? 'যুক্ত হন' : 'Get Involved'}
         subtitle={
           lang === 'bn'
-            ? 'আপনার সহায়তা — সময়, অর্থ কিংবা দক্ষতা — উম্মাহকে সুন্নাহর সাথে রাখে।'
-            : 'Every bit of support — time, money or skill — keeps the Ummah moving with the Sunnah.'
+            ? 'আপনার সময়, দক্ষতা ও সহযোগিতা মানবিক সেবা ও বাংলাদেশের কল্যাণকে এগিয়ে নিয়ে যায়।'
+            : 'Every bit of support — time, skill, or contribution — powers community service and relief across Bangladesh.'
         }
       />
       <section className="section-pad">

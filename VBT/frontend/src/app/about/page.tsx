@@ -19,7 +19,7 @@ export default async function AboutPage() {
   const facts = [
     { label: lang === 'bn' ? 'প্রতিষ্ঠিত' : 'Founded', value: String(settings.founded || 2017) },
     { label: lang === 'bn' ? 'নিবন্ধন নং' : 'Registration', value: settings.registration || 'S-13111/2019' },
-    { label: lang === 'bn' ? 'সভাপতি' : 'Chairman', value: settings.chairman || 'Shaykh Ahmadullah' },
+    { label: lang === 'bn' ? 'সভাপতি / বোর্ড' : 'Leadership', value: settings.chairman || 'Board of Trustees, VBT' },
   ];
 
   return (

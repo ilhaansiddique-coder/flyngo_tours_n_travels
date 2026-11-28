@@ -1,12 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0e4d6b"/>
-      <stop offset="100%" stop-color="#38bdf8"/>
-    </linearGradient>
-  </defs>
-  <rect width="1200" height="800" fill="url(#g)"/>
-  <circle cx="936" cy="176" r="176" fill="#E8B65D" fill-opacity="0.28"/>
-  <circle cx="216" cy="656" r="128" fill="#F8DE9E" fill-opacity="0.18"/>
-  <text x="64" y="416" font-family="Georgia, serif" font-size="54" fill="#F8DE9E" font-weight="700">Safe Water</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800"><rect width="1200" height="800" fill="#e8f6f7"/><circle cx="1040" cy="135" r="214" fill="#f0c775" opacity=".12"/><circle cx="100" cy="720" r="218" fill="#3a9dad" opacity=".10"/><path d="M151 661H1050" stroke="#175a67" stroke-width="5" opacity=".16"/><rect x="285" y="582" width="600" height="47" rx="20" fill="#175a67"/><path d="M410 582V297Q410 256 451 256H661V300H458V582" fill="#3a9dad"/><path d="M654 281H748V330H703V367" stroke="#175a67" stroke-width="24" stroke-linejoin="round" fill="none"/><path d="M461 280L539 174L646 187" stroke="#175a67" stroke-width="19" stroke-linecap="round" fill="none"/><path d="M704 384C704 384 671 424 671 446A33 33 0 00737 446C737 424 704 384 704 384Z" fill="#3a9dad"/><path d="M641 506H773L755 581H658Z" fill="#f0c775"/><circle cx="172" cy="244" r="12" fill="#f0c775"/><circle cx="1000" cy="455" r="9" fill="#3a9dad" opacity=".6"/></svg>

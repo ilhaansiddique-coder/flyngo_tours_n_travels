@@ -12,7 +12,7 @@ export function getAdminToken(): string | null {
     const userRaw = window.localStorage.getItem('vbt_user');
     if (userRaw) {
       const u = JSON.parse(userRaw);
-      if (u?.role === 'ADMIN') {
+      if (u?.role === 'ADMIN' || u?.role === 'SUPER_ADMIN') {
         return window.localStorage.getItem('vbt_user_token');
       }
     }

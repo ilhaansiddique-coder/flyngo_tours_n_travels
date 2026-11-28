@@ -1,12 +1,18 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Camera, CheckCircle2, Copy, FileText, Loader2, Maximize2, Phone, X } from 'lucide-react';
-import { assetUrl, clientApi } from '@/lib/api';
+import { Camera, CheckCircle2, Loader2 } from 'lucide-react';
+import {
+  ManualPaymentBox,
+  type ManualPaymentProof,
+} from '@/components/payments/manual-payment-box';
+import { clientApi } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 export interface LandingFormSectionProps {
+  slug?: string;
+  tag?: string;
   headingEn?: string;
   headingBn?: string;
   bodyEn?: string;
@@ -14,6 +20,10 @@ export interface LandingFormSectionProps {
   responseUrl?: string;
   formUrl?: string;
   fbzx?: string;
+  requirePayment?: boolean;
+  paymentOptions?: Array<{ value: string; labelEn: string; labelBn?: string }>;
+  declarationEn?: string;
+  declarationBn?: string;
 }
 
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
@@ -48,59 +58,41 @@ function addHidden(form: HTMLFormElement, name: string, value: string) {
 }
 
 export function LandingFormSection({
+  slug = 'saint-martin-trip-2026',
+  tag,
   headingEn,
   headingBn,
   bodyEn,
   bodyBn,
   responseUrl,
   fbzx,
+  requirePayment,
+  paymentOptions,
+  declarationEn,
+  declarationBn,
 }: LandingFormSectionProps) {
   const { lang } = useI18n();
   const bn = lang === 'bn';
+  const effectiveRequirePayment = requirePayment ?? slug === 'saint-martin-trip-2026';
+  const activePaymentOptions =
+    paymentOptions && paymentOptions.length > 0 ? paymentOptions : PAYMENT_TYPES;
+  const effectiveTag = tag || (slug === 'saint-martin-trip-2026' ? 'saintmartin' : slug);
   const [sending, setSending] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState('');
   const [photo, setPhoto] = useState('');
   const [photoError, setPhotoError] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
-  const [receipt, setReceipt] = useState('');
-  const [receiptError, setReceiptError] = useState('');
-  const [receiptName, setReceiptName] = useState('');
-  const receiptInput = useRef<HTMLInputElement>(null);
-  const [copied, setCopied] = useState(false);
   const [paymentType, setPaymentType] = useState('');
-  const [trxId, setTrxId] = useState('');
-  const [qrPreview, setQrPreview] = useState(false);
-
-  const copyBkash = async () => {
-    try {
-      await navigator.clipboard.writeText(BKASH_MERCHANT);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      /* ignore */
-    }
-  };
-
-  const onReceiptChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!/^(image\/(png|jpe?g|webp)|application\/pdf)$/i.test(file.type)) {
-      setReceiptError(f('Please choose a PNG, JPG, WebP image or PDF.', 'অনুগ্রহ করে PNG, JPG, WebP ছবি বা PDF নির্বাচন করুন।'));
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setReceiptError(f('Receipt must be under 5MB.', 'রিসিটের আকার ৫ এমবির কম হতে হবে।'));
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setReceipt(String(reader.result || ''));
-      setReceiptName(file.name);
-      setReceiptError('');
-    };
-    reader.readAsDataURL(file);
-  };
+  const [paymentProof, setPaymentProof] = useState<ManualPaymentProof>({
+    paymentCategory: 'MOBILE_BANKING',
+    paymentChannel: 'bKash',
+    accountPaidTo: '',
+    senderAccount: '',
+    trxId: '',
+    receipt: '',
+    receiptName: '',
+  });
 
   const onPhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -138,21 +130,34 @@ export function LandingFormSection({
       reference: String(data.reference || '').trim(),
       fbProfile: String(data.fbProfile || '').trim(),
       photo,
-      paymentType,
-      bkashTrxId: String(data.bkashTrxId || '').trim(),
-      receipt,
+      paymentType: effectiveRequirePayment ? paymentType : 'free',
+      ...(effectiveRequirePayment
+        ? {
+            paymentCategory: paymentProof.paymentCategory,
+            paymentChannel: paymentProof.paymentChannel,
+            accountPaidTo: paymentProof.accountPaidTo,
+            senderAccount: paymentProof.senderAccount.trim() || undefined,
+            bkashTrxId: paymentProof.trxId.trim(),
+            receipt: paymentProof.receipt,
+          }
+        : {}),
       consent: true,
-      slug: 'saint-martin-trip-2026',
-      tag: 'saintmartin',
+      slug,
+      tag: effectiveTag,
     };
 
-    if (!paymentType) {
+    if (effectiveRequirePayment && !paymentType) {
       setError(f('Please select a payment type.', 'অনুগ্রহ করে একটি পেমেন্ট টাইপ নির্বাচন করুন।'));
       setSending(false);
       return;
     }
-    if (!payload.bkashTrxId || !receipt) {
-      setError(f('Please enter your bKash transaction ID and upload the payment receipt.', 'অনুগ্রহ করে আপনার বিকাশ ট্রানজেকশন আইডি দিন এবং পেমেন্ট রিসিট আপলোড করুন।'));
+    if (effectiveRequirePayment && (!paymentProof.trxId.trim() || !paymentProof.receipt)) {
+      setError(
+        f(
+          'Please enter your Transaction ID / Bank Ref and upload the payment receipt.',
+          'অনুগ্রহ করে আপনার ট্রানজেকশন আইডি দিন এবং পেমেন্ট রিসিট আপলোড করুন।',
+        ),
+      );
       setSending(false);
       return;
     }
@@ -165,9 +170,14 @@ export function LandingFormSection({
       setSending(false);
       setDone(true);
       return;
-    } catch {
-      // fall back to the Google Form so no registration is ever lost
-      submitToGoogle(data);
+    } catch (err) {
+      if (responseUrl) {
+        // fall back to the Google Form so no registration is ever lost
+        submitToGoogle(data);
+        return;
+      }
+      setSending(false);
+      setError((err as Error).message || 'Registration could not be submitted. Please try again.');
     }
   };
 
@@ -396,152 +406,49 @@ export function LandingFormSection({
                   </div>
                 </div>
               </div>
-              <div className="sm:col-span-2 rounded-xl border border-[var(--color-primary-light)] bg-[var(--color-primary-lighter)] p-4">
-                <p className="text-sm font-bold text-[var(--color-primary-dark)]">{f('Payment via bKash Merchant', 'বিকাশ মার্চেন্টের মাধ্যমে পেমেন্ট')}</p>
-                <p className="mt-1 text-sm text-[var(--color-ink-soft)]">
-                  {f('Scan the QR code or send to the bKash merchant number below, then enter the transaction ID (TrxID) and upload the receipt.', 'QR কোড স্ক্যান করুন অথবা নিচের বিকাশ মার্চেন্ট নম্বরে পেমেন্ট পাঠান, তারপর TrxID দিন এবং রিসিট আপলোড করুন।')}
-                </p>
-                <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-center">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <div className="shrink-0">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={assetUrl('/images/landing/payment.jpeg')}
-                    alt="bKash QR code"
-                    onClick={() => setQrPreview(true)}
-                    className="h-64 w-64 cursor-zoom-in rounded-xl border border-black/10 bg-white object-contain p-2 transition hover:opacity-90"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setQrPreview(true)}
-                    className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-black/10 bg-white px-3 py-1.5 text-sm font-semibold text-[var(--color-ink-soft)] transition hover:border-[var(--color-primary)] hover:text-[var(--color-primary-dark)]"
-                  >
-                    <Maximize2 size={14} />
-                    {f('Click to enlarge', 'বড় করে দেখুন')}
-                  </button>
-                </div>
-                  <div className="min-w-0 flex-1 rounded-xl border border-black/10 bg-white px-4 py-3">
-                    <p className="text-xs font-bold uppercase tracking-wide text-[var(--color-ink-muted)]">{f('bKash Merchant Number', 'বিকাশ মার্চেন্ট নম্বর')}</p>
-                    <p className="mt-0.5 text-lg font-bold tracking-wide text-[var(--color-primary-dark)]">{BKASH_MERCHANT}</p>
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={copyBkash}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-black/10 bg-[var(--color-mist)] px-3 py-1.5 text-sm font-semibold text-[var(--color-ink-soft)] transition hover:border-[var(--color-primary)] hover:text-[var(--color-primary-dark)]"
-                      >
-                        {copied ? <CheckCircle2 size={15} className="text-green-600" /> : <Copy size={15} />}
-                        {copied ? f('Copied!', 'কপি হয়েছে!') : f('Copy number', 'নম্বর কপি করুন')}
-                      </button>
-                      <a
-                        href={`tel:${CONTACT_NUMBER}`}
-                        title={CONTACT_NUMBER}
-                        aria-label={CONTACT_NUMBER}
-                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-black/10 bg-[var(--color-mist)] text-[var(--color-ink-soft)] transition hover:border-[var(--color-primary)] hover:text-[var(--color-primary-dark)]"
-                      >
-                        <Phone size={15} />
-                      </a>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <div className="sm:col-span-2">
-                <label className="text-sm font-semibold">
-                  {f('Payment Type', 'পেমেন্ট টাইপ')} <span className="text-red-600">*</span>
-                </label>
-                <div className="mt-2 grid gap-2 sm:grid-cols-1">
-                  {PAYMENT_TYPES.map((pt) => (
-                    <label
-                      key={pt.value}
-                      className={cn(
-                        'flex cursor-pointer items-center gap-3 rounded-xl border bg-white px-4 py-3 text-sm transition',
-                        paymentType === pt.value
-                          ? 'border-[var(--color-primary)] ring-2 ring-[var(--color-primary-light)]'
-                          : 'border-black/10 hover:border-[var(--color-primary)]',
-                      )}
-                    >
-                      <input
-                        type="radio"
-                        name="paymentType"
-                        value={pt.value}
-                        required
-                        checked={paymentType === pt.value}
-                        onChange={() => setPaymentType(pt.value)}
-                        className="h-4 w-4 cursor-pointer accent-[var(--color-primary)]"
-                      />
-                      <span className="font-medium text-[var(--color-ink)]">
-                        {bn ? pt.labelBn : pt.labelEn}
-                      </span>
+              {effectiveRequirePayment ? (
+                <>
+                  <div className="sm:col-span-2">
+                    <label className="text-sm font-semibold">
+                      {f('Payment Package / Type', 'পেমেন্ট প্যাকেজ / টাইপ')} <span className="text-red-600">*</span>
                     </label>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <label className="text-sm font-semibold" htmlFor="bkashTrxId">
-                  {f('bKash Transaction ID (TrxID)', 'বিকাশ ট্রানজেকশন আইডি (TrxID)')} <span className="text-red-600">*</span>
-                </label>
-                <input
-                  id="bkashTrxId"
-                  name="bkashTrxId"
-                  required
-                  value={trxId}
-                  onChange={(e) => setTrxId(e.target.value)}
-                  placeholder="e.g. 9HK4A6BD7C"
-                  className={inputClass()}
-                />
-              </div>
-              <div>
-                <label className="text-sm font-semibold" htmlFor="receipt">
-                  {f('Payment Receipt (image or PDF)', 'পেমেন্ট রিসিট (ছবি বা PDF)')} <span className="text-red-600">*</span>
-                </label>
-                <div className="mt-1.5 flex items-start gap-4">
-                  <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-black/10 bg-[var(--color-mist)]">
-                    {receipt && !receipt.startsWith('data:application/pdf') ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={receipt} alt="" className="h-full w-full object-cover" />
-                    ) : receipt && receipt.startsWith('data:application/pdf') ? (
-                      <FileText className="absolute inset-0 m-auto h-6 w-6 text-[var(--color-crimson)]" />
-                    ) : (
-                      <Camera className="absolute inset-0 m-auto h-5 w-5 text-[var(--color-ink-muted)]" />
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <input
-                      ref={receiptInput}
-                      id="receipt"
-                      name="receipt"
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp,application/pdf"
-                      onChange={onReceiptChange}
-                      className="hidden"
-                    />
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => receiptInput.current?.click()}
-                        className="rounded-lg border border-black/10 bg-[var(--color-mist)] px-4 py-2 text-sm font-semibold text-[var(--color-ink-soft)] transition hover:border-[var(--color-primary)] hover:text-[var(--color-primary-dark)]"
-                      >
-                        {receipt ? f('Change receipt', 'রিসিট পরিবর্তন করুন') : f('Upload receipt', 'রিসিট আপলোড করুন')}
-                      </button>
-                      {receipt ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setReceipt('');
-                            setReceiptName('');
-                            setReceiptError('');
-                            if (receiptInput.current) receiptInput.current.value = '';
-                          }}
-                          className="rounded-lg bg-[var(--color-crimson-light)] px-3 py-2 text-sm font-semibold text-[var(--color-crimson)]"
+                    <div className="mt-2 grid gap-2 sm:grid-cols-1">
+                      {activePaymentOptions.map((pt) => (
+                        <label
+                          key={pt.value}
+                          className={cn(
+                            'flex cursor-pointer items-center gap-3 rounded-xl border bg-white px-4 py-3 text-sm transition',
+                            paymentType === pt.value
+                              ? 'border-[var(--color-primary)] ring-2 ring-[var(--color-primary-light)]'
+                              : 'border-black/10 hover:border-[var(--color-primary)]',
+                          )}
                         >
-                          {f('Remove', 'মুছে ফেলুন')}
-                        </button>
-                      ) : null}
+                          <input
+                            type="radio"
+                            name="paymentType"
+                            value={pt.value}
+                            required
+                            checked={paymentType === pt.value}
+                            onChange={() => setPaymentType(pt.value)}
+                            className="h-4 w-4 cursor-pointer accent-[var(--color-primary)]"
+                          />
+                          <span className="font-medium text-[var(--color-ink)]">
+                            {bn ? pt.labelBn || pt.labelEn : pt.labelEn}
+                          </span>
+                        </label>
+                      ))}
                     </div>
-                    {receiptName ? <p className="mt-1.5 truncate text-xs text-[var(--color-ink-muted)]">{receiptName}</p> : null}
-                    {receiptError ? <p className="mt-1.5 text-xs font-medium text-red-600">{receiptError}</p> : null}
                   </div>
-                </div>
-              </div>
+                  <div className="sm:col-span-2">
+                    <ManualPaymentBox
+                      value={paymentProof}
+                      required={effectiveRequirePayment}
+                      onChange={setPaymentProof}
+                      onError={setError}
+                    />
+                  </div>
+                </>
+              ) : null}
               <div className="sm:col-span-2 rounded-xl border border-black/10 bg-[var(--color-mist)] p-4">
                 <label className="flex items-start gap-3 text-sm leading-relaxed">
                   <input
@@ -550,10 +457,17 @@ export function LandingFormSection({
                     className="mt-1 h-4 w-4 accent-[var(--color-primary)]"
                   />
                   <span>
-                    {f(
-                      'UNDERTAKING AND DECLARATION, I hereby declare and undertake that I will duly comply with all the rules, terms, conditions, and instructions of the **“Saint Martin Cleanliness Campaign, Free Blood Grouping & Free Medical Camp 2026”** and will actively participate in the cleanliness campaign and other social and humanitarian activities organized as part of the event. I further declare that all information provided by me in the registration form is true, accurate, and complete. I voluntarily agree to participate in the event entirely at my own responsibility, including transportation to and from Saint Martin by trawler. During my participation in the event, I will remain responsible for my personal safety, health, and necessary precautions, and will act responsibly at all times. I hereby confirm that I have read, understood, and agreed to abide by all the above-mentioned terms, rules, and instructions.',
-                      'অঙ্গীকারনামা, আমি এই মর্মে ঘোষণা ও অঙ্গীকার করছি যে, “সেন্টমার্টিন পরিচ্ছন্নতা অভিযান, ফ্রি ব্লাড গ্রুপিং ও ফ্রি মেডিকেল ক্যাম্প ২০২৬”-এর সকল নিয়ম, শর্ত ও নির্দেশনা যথাযথভাবে মেনে চলব এবং পরিচ্ছন্নতা অভিযানসহ অন্যান্য সামাজিক ও মানবিক কার্যক্রমে সক্রিয়ভাবে অংশগ্রহণ করব। আমি আরও ঘোষণা করছি যে, রেজিস্ট্রেশন ফরমে আমার প্রদত্ত সকল তথ্য সঠিক ও সত্য। আমি স্বেচ্ছায় এবং সম্পূর্ণ নিজ দায়িত্বে ট্রলারযোগে যাতায়াতসহ উক্ত আয়োজনে অংশগ্রহণ করতে সম্মত। আয়োজনে অংশগ্রহণকালীন আমার ব্যক্তিগত নিরাপত্তা, স্বাস্থ্য ও প্রয়োজনীয় সতর্কতার বিষয়ে আমি নিজ দায়িত্বে সচেতন থাকব। আমি উপরোক্ত সকল শর্ত, নিয়ম ও নির্দেশনা মেনে চলতে সম্মত।',
-                    )}
+                    {declarationEn || declarationBn
+                      ? f(declarationEn || declarationBn || '', declarationBn || declarationEn || '')
+                      : slug === 'saint-martin-trip-2026'
+                        ? f(
+                            'UNDERTAKING AND DECLARATION, I hereby declare and undertake that I will duly comply with all the rules, terms, conditions, and instructions of the **“Saint Martin Cleanliness Campaign, Free Blood Grouping & Free Medical Camp 2026”** and will actively participate in the cleanliness campaign and other social and humanitarian activities organized as part of the event. I further declare that all information provided by me in the registration form is true, accurate, and complete. I voluntarily agree to participate in the event entirely at my own responsibility, including transportation to and from Saint Martin by trawler. During my participation in the event, I will remain responsible for my personal safety, health, and necessary precautions, and will act responsibly at all times. I hereby confirm that I have read, understood, and agreed to abide by all the above-mentioned terms, rules, and instructions.',
+                            'অঙ্গীকারনামা, আমি এই মর্মে ঘোষণা ও অঙ্গীকার করছি যে, “সেন্টমার্টিন পরিচ্ছন্নতা অভিযান, ফ্রি ব্লাড গ্রুপিং ও ফ্রি মেডিকেল ক্যাম্প ২০২৬”-এর সকল নিয়ম, শর্ত ও নির্দেশনা যথাযথভাবে মেনে চলব এবং পরিচ্ছন্নতা অভিযানসহ অন্যান্য সামাজিক ও মানবিক কার্যক্রমে সক্রিয়ভাবে অংশগ্রহণ করব। আমি আরও ঘোষণা করছি যে, রেজিস্ট্রেশন ফরমে আমার প্রদত্ত সকল তথ্য সঠিক ও সত্য। আমি স্বেচ্ছায় এবং সম্পূর্ণ নিজ দায়িত্বে ট্রলারযোগে যাতায়াতসহ উক্ত আয়োজনে অংশগ্রহণ করতে সম্মত। আয়োজনে অংশগ্রহণকালীন আমার ব্যক্তিগত নিরাপত্তা, স্বাস্থ্য ও প্রয়োজনীয় সতর্কতার বিষয়ে আমি নিজ দায়িত্বে সচেতন থাকব। আমি উপরোক্ত সকল শর্ত, নিয়ম ও নির্দেশনা মেনে চলতে সম্মত।',
+                          )
+                        : f(
+                            'I hereby declare that all information provided in this registration form is true, accurate, and complete, and I agree to comply with all event rules and instructions.',
+                            'আমি ঘোষণা করছি যে, এই নিবন্ধন ফরমে প্রদত্ত সকল তথ্য সঠিক এবং আমি অনুষ্ঠানের সকল নিয়ম ও নির্দেশনা মেনে চলতে সম্মত।',
+                          )}
                   </span>
                 </label>
               </div>
@@ -564,7 +478,7 @@ export function LandingFormSection({
             <div className="mt-6 flex flex-col items-center gap-3 sm:flex-row">
               <button
                 type="submit"
-                disabled={sending || !paymentType || !trxId.trim()}
+                disabled={sending || (effectiveRequirePayment && (!paymentType || !paymentProof.trxId.trim()))}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--color-primary)] px-8 py-3 text-sm font-bold text-white transition hover:bg-[var(--color-primary-darker)] disabled:opacity-50 disabled:pointer-events-none sm:w-auto"
               >
                 {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : (
@@ -575,36 +489,6 @@ export function LandingFormSection({
           </form>
         )}
       </div>
-
-      {qrPreview ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-          onClick={() => setQrPreview(false)}
-        >
-          <div
-            className="relative max-w-full rounded-2xl bg-white p-4 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setQrPreview(false)}
-              className="absolute -right-3 -top-3 flex h-9 w-9 items-center justify-center rounded-full bg-[var(--color-primary)] text-white shadow-lg hover:bg-[var(--color-primary-dark)]"
-              aria-label="Close"
-            >
-              <X size={18} />
-            </button>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={assetUrl('/images/landing/payment.jpeg')}
-              alt="bKash QR code"
-              className="max-h-[85vh] max-w-[85vw] rounded-xl object-contain"
-            />
-            <p className="mt-3 text-center text-sm font-semibold text-[var(--color-ink-soft)]">
-              {f('Scan this QR code with your bKash app to send payment.', 'পেমেন্ট পাঠাতে বিকাশ অ্যাপ দিয়ে এই QR কোডটি স্ক্যান করুন।')}
-            </p>
-          </div>
-        </div>
-      ) : null}
     </section>
   );
 }

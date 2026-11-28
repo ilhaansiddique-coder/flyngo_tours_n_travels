@@ -15,15 +15,15 @@ async function main() {
   console.log('==> VBT seed running...');
 
   // ---------------------------------------------------------------------------
-  // Admin
+  // Admin & Super Admin
   // ---------------------------------------------------------------------------
-  const adminEmail = process.env.ADMIN_EMAIL || 'admin@vbt.world';
-  const adminPassword = process.env.ADMIN_PASSWORD || 'admin123';
+  const adminEmail = (process.env.ADMIN_EMAIL || 'admin@vbt.world').toLowerCase();
+  const adminPassword = process.env.ADMIN_PASSWORD || '12345678';
   const passwordHash = await bcrypt.hash(adminPassword, 10);
   await prisma.admin.upsert({
     where: { email: adminEmail },
-    update: { passwordHash },
-    create: { email: adminEmail, passwordHash, name: 'VBT Admin' },
+    update: { passwordHash, name: 'VBT Admin', role: 'ADMIN' },
+    create: { email: adminEmail, passwordHash, name: 'VBT Admin', role: 'ADMIN' },
   });
   await prisma.user.upsert({
     where: { email: adminEmail },
@@ -38,21 +38,47 @@ async function main() {
   });
   console.log(`    - admin: ${adminEmail}`);
 
+  const superAdminEmail = (process.env.SUPER_ADMIN_EMAIL || 'superadmin@vbt.world').toLowerCase();
+  const superAdminPassword = process.env.SUPER_ADMIN_PASSWORD || '12345678';
+  const superPasswordHash = await bcrypt.hash(superAdminPassword, 10);
+  await prisma.admin.upsert({
+    where: { email: superAdminEmail },
+    update: { passwordHash: superPasswordHash, name: 'VBT Super Admin', role: 'SUPER_ADMIN' },
+    create: {
+      email: superAdminEmail,
+      passwordHash: superPasswordHash,
+      name: 'VBT Super Admin',
+      role: 'SUPER_ADMIN',
+    },
+  });
+  await prisma.user.upsert({
+    where: { email: superAdminEmail },
+    update: { passwordHash: superPasswordHash, role: 'SUPER_ADMIN' },
+    create: {
+      email: superAdminEmail,
+      name: 'VBT Super Admin',
+      phone: '01970534364',
+      role: 'SUPER_ADMIN',
+      passwordHash: superPasswordHash,
+    },
+  });
+  console.log(`    - superadmin: ${superAdminEmail}`);
+
   // ---------------------------------------------------------------------------
   // Site settings (site --wide configuration)
   // ---------------------------------------------------------------------------
   await upsertSetting('site', {
     name: 'Volunteer Bangladesh Trust',
     nameBn: 'ভলান্টিয়ার বাংলাদেশ ট্রাস্ট',
-    sloganEn: 'Cleanliness is half of faith — for Humanity',
-    sloganBn: 'পরিচ্ছন্নতা ঈমানের অর্ধেক — মানবতার জন্য',
+    sloganEn: 'Serving Humanity — Building a Stronger Bangladesh',
+    sloganBn: 'মানবতার সেবায় — আগামীর বাংলাদেশ গড়ায়',
     description:
-      'A registered non-political, non-profit religious charity organisation devoted to education, Dawah and full-scale human welfare.',
+      'A registered non-political, non-profit Bangladeshi charitable trust devoted to youth volunteering, education, disaster relief, and sustainable community welfare.',
     descriptionBn:
-      'শিক্ষা, দাওয়াহ এবং সর্বাঙ্গীণ মানবকল্যাণে নিবেদিত একটি নিবন্ধিত, অরাজনৈতিক, অলাভজনক সেবামূলক প্রতিষ্ঠান।',
+      'শিক্ষা, স্বেচ্ছাসেবা, দুর্যোগ ত্রাণ এবং সর্বাঙ্গীণ মানবকল্যাণে নিবেদিত একটি নিবন্ধিত, অরাজনৈতিক, অলাভজনক সেবামূলক প্রতিষ্ঠান।',
     founded: 2017,
     registration: 'S-13111/2019',
-    chairman: 'Shaykh Ahmadullah',
+    chairman: 'Board of Trustees, VBT',
     email: 'info@volunteerbdtrust.org',
     phone: '01970534363',
     addressLine1: 'HM Plaza (11th Floor), Rajlaxmi, Uttara',
@@ -61,11 +87,11 @@ async function main() {
       facebook: 'https://www.facebook.com/volunteerbdtrust',
       youtube: 'https://www.youtube.com/@VolunteerBangladeshTrust',
       linkedin: 'https://www.linkedin.com/company/volunteer-bangladesh-trust',
-      twitter: '#',
+      twitter: '',
     },
     footer: {
       about:
-        'Volunteer Bangladesh Trust is a government-registered Bangladeshi charity in education, Dawah and service, following the path of the Salaf as-Salih.',
+        'Volunteer Bangladesh Trust is a government-registered Bangladeshi charitable trust serving communities nationwide through youth volunteering, skill development, healthcare camps, and emergency relief.',
     },
   });
 
@@ -86,22 +112,30 @@ async function main() {
       routing: '170260413',
     },
     paymentNote:
-      'After donating via bKash/Nagad/SSLCommerz or bank transfer, keep the transaction reference for your records.',
+      'After contributing via Mobile Banking (bKash, Nagad, Rocket, Upay) or Real-Time Bank Transfer (NPSB / BEFTN / RTGS), submit your Transaction ID and receipt slip for verification.',
   });
 
   await upsertSetting('connect', {
-    titleEn: 'Get Involved',
-    titleBn: 'নিয়ে যুক্ত হন',
+    titleEn: 'Connect With Us',
+    titleBn: 'আমাদের সাথে যুক্ত হোন',
     subtitleEn:
-      'Every bit of support — time, money or skill — keeps the Ummah moving with the Sunnah.',
+      'Every bit of support — time, money or skill — keeps the community moving forward with care.',
     subtitleBn:
-      'আপনার সাহায্য — সময়, অর্থ কিংবা দক্ষতা — উম্মাহকে সুন্নাহর সাথে রাখে।',
+      'আপনার সাহায্য — সময়, অর্থ কিংবা দক্ষতা — মানবতার সেবাকে এগিয়ে নিয়ে যায়।',
     items: [
       {
         icon: 'heart-handshake',
         titleEn: 'Monthly Donor',
         titleBn: 'নিয়মিত দাতা',
         link: '/donate',
+        buttonEn: 'Join',
+        buttonBn: 'যোগ দিন',
+      },
+      {
+        icon: 'award',
+        titleEn: 'Lifetime & Donor Member',
+        titleBn: 'আজীবন ও দাতা সদস্য',
+        link: '/membership',
         buttonEn: 'Join',
         buttonBn: 'যোগ দিন',
       },
@@ -116,18 +150,10 @@ async function main() {
       {
         icon: 'briefcase',
         titleEn: 'Career',
-        titleBn: 'চাকরি',
+        titleBn: 'ক্যারিয়ার',
         link: '/get-involved?active=career',
         buttonEn: 'Apply',
         buttonBn: 'আবেদন',
-      },
-      {
-        icon: 'graduation',
-        titleEn: 'Courses',
-        titleBn: 'কোর্সসমূহ',
-        link: '/activities',
-        buttonEn: 'Explore',
-        buttonBn: 'ঘুরে দেখুন',
       },
     ],
   });
@@ -336,19 +362,30 @@ async function main() {
   // ---------------------------------------------------------------------------
   await prisma.hero.upsert({
     where: { id: 'hero-default' },
-    update: {},
+    update: {
+      titleEn: 'Volunteer Bangladesh Trust',
+      titleBn: 'ভলান্টিয়ার বাংলাদেশ ট্রাস্ট',
+      taglineEn: 'Together for',
+      taglineBn: 'মানবতার সেবায়',
+      highlightEn: 'Humanity & Bangladesh',
+      highlightBn: 'আগামীর বাংলাদেশ গড়ায়',
+      descriptionEn:
+        'A registered Bangladeshi charitable trust empowering youth, funding education, running medical camps, and delivering emergency disaster relief across all 64 districts.',
+      descriptionBn:
+        'শিক্ষা, দক্ষতা উন্নয়ন, চিকিৎসা ক্যাম্প, জরুরি ত্রাণ ও স্বেচ্ছাসেবার মাধ্যমে বাংলাদেশের ৬৪ জেলায় মানবকল্যাণে নিবেদিত একটি নিবন্ধিত অলাভজনক ট্রাস্ট।',
+    },
     create: {
       id: 'hero-default',
-      titleEn: 'Quran, Sunnah & Building the Ummah',
-      titleBn: 'কুরআন-সুন্নাহ ও উম্মাহ গঠন',
+      titleEn: 'Volunteer Bangladesh Trust',
+      titleBn: 'ভলান্টিয়ার বাংলাদেশ ট্রাস্ট',
       descriptionEn:
-        'A registered Bangladeshi charity serving the Ummah through authentic Islamic knowledge, education and humanitarian relief.',
+        'A registered Bangladeshi charitable trust empowering youth, funding education, running medical camps, and delivering emergency disaster relief across all 64 districts.',
       descriptionBn:
-        'প্রামাণিক ইসলামী জ্ঞান, শিক্ষা ও মানবসেবার মাধ্যমে উম্মাহর সেবায় নিবেদিত একটি নিবন্ধিত বাংলাদেশি সেবা সংস্থা।',
-      taglineEn: 'For the',
-      taglineBn: 'উম্মাহর',
-      highlightEn: 'Ummah, with the Sunnah',
-      highlightBn: 'স্বার্থে সুন্নাহর সাথে',
+        'শিক্ষা, দক্ষতা উন্নয়ন, চিকিৎসা ক্যাম্প, জরুরি ত্রাণ ও স্বেচ্ছাসেবার মাধ্যমে বাংলাদেশের ৬৪ জেলায় মানবকল্যাণে নিবেদিত একটি নিবন্ধিত অলাভজনক ট্রাস্ট।',
+      taglineEn: 'Together for',
+      taglineBn: 'মানবতার সেবায়',
+      highlightEn: 'Humanity & Bangladesh',
+      highlightBn: 'আগামীর বাংলাদেশ গড়ায়',
       ctaPrimaryText: 'Know More',
       ctaPrimaryLink: '/about',
       ctaSecondaryText: 'All Projects',
@@ -362,45 +399,55 @@ async function main() {
   const aboutItems: Prisma.InputJsonValue = [
     {
       icon: 'book-open',
-      titleEn: 'Knowledge',
-      titleBn: 'শিক্ষা',
+      titleEn: 'Education & Youth Skills',
+      titleBn: 'শিক্ষা ও দক্ষতা উন্নয়ন',
       descEn:
-        'Spreading authentic Quran & Sunnah education through institutes, courses and publications.',
+        'Scholarships, technical vocational labs, and youth leadership programmes turning ambition into sustainable careers.',
       descBn:
-        'প্রতিষ্ঠান, কোর্স ও প্রকাশনার মাধ্যমে প্রামাণিক কুরআন-সুন্নাহ শিক্ষা ছড়িয়ে দেওয়া।',
+        'মেধাবী শিক্ষার্থীদের বৃত্তি, কারিগরি প্রশিক্ষণ ও যুব নেতৃত্ব উন্নয়নের মাধ্যমে টেকসই কর্মসংস্থান সৃষ্টি।',
     },
     {
       icon: 'hand-heart',
-      titleEn: 'Service',
-      titleBn: 'সেবা',
+      titleEn: 'Humanitarian Relief',
+      titleBn: 'মানবিক ও দুর্যোগ ত্রাণ',
       descEn:
-        'Qurbani for all, iftar, winter relief, safe water and emergency disaster response nationwide.',
+        'Rapid flood response, seasonal winter drives, safe drinking water tubewells, Ramadan food packs, and Qurbani outreach.',
       descBn:
-        'সবার জন্য কুরবানী, ইফতার, শীতবস্ত্র, বিশুদ্ধ পানি ও দেশব্যাপী জরুরি দুর্যোগ সেবা।',
+        'জরুরি বন্যা ত্রাণ, শীতবস্ত্র বিতরণ, বিশুদ্ধ পানির নলকূপ, ইফতার ও কুরবানী সহায়তাসহ দেশব্যাপী সেবা।',
     },
     {
-      icon: 'mosque',
-      titleEn: 'Dawah',
-      titleBn: 'দাওয়াহ',
+      icon: 'users',
+      titleEn: 'Civic Drives & Health Camps',
+      titleBn: 'স্বেচ্ছাসেবা ও স্বাস্থ্য ক্যাম্প',
       descEn:
-        'Inviting people to the middle path of the Quran and Sunnah with wisdom and good counsel.',
+        'Coastal cleanliness drives, tree plantation, free medical camps, and voluntary blood grouping led by chapter volunteers.',
       descBn:
-        'প্রজ্ঞা ও উত্তম উপদেশের মাধ্যমে কুরআন-সুন্নাহর মধ্যম পথে মানুষকে আহ্বান।',
+        'পরিচ্ছন্নতা অভিযান, বৃক্ষরোপণ, ফ্রি মেডিকেল ক্যাম্প ও ব্লাড গ্রুপিংসহ স্বেচ্ছাসেবীদের সম্মিলিত উদ্যোগ।',
     },
   ];
   await prisma.aboutSection.upsert({
     where: { id: aboutSectionId },
-    update: { items: aboutItems },
-    create: {
-      id: aboutSectionId,
-      taglineEn: 'Cleanliness is half of faith — for Humanity',
-      taglineBn: 'পরিচ্ছন্নতা ঈমানের অর্ধেক — মানবতার জন্য',
+    update: {
+      taglineEn: 'Together for Humanity & Bangladesh',
+      taglineBn: 'মানবতার সেবায়, আগামীর বাংলাদেশ গড়ায়',
       titleEn: 'Who we are',
       titleBn: 'আমরা কারা',
       contentEn:
-        'Founded in 2017 and registered under the Trust Act, Volunteer Bangladesh Trust is a non-political, non-profit service organisation led by Shaykh Ahmadullah. Our three pillars are education, service and Dawah — always walking the moderate path of the Salaf.',
+        'Founded in 2017 and registered under the Trust Act (Reg. S-13111/2019), Volunteer Bangladesh Trust is a non-political, transparent, volunteer-led charitable organisation operating across Bangladesh. Guided by our Board of Trustees and active district chapters, we focus on Youth Skill Development, Rapid Disaster Relief, and Community Health & Environmental Action.',
       contentBn:
-        '২০১৭ সালে প্রতিষ্ঠিত, আইন অনুযায়ী নিবন্ধিত ভলান্টিয়ার বাংলাদেশ ট্রাস্ট শাইখ আহমাদুল্লাহর নেতৃত্বে পরিচালিত একটি অরাজনৈতিক, অলাভজনক সেবা সংস্থা। আমাদের তিনটি স্তম্ভ — শিক্ষা, সেবা ও দাওয়াহ; সর্বদা সালাফের মধ্যম পথে।',
+        '২০১৭ সালে প্রতিষ্ঠিত এবং ট্রাস্ট অ্যাক্টে নিবন্ধিত (নিবন্ধন নং S-13111/2019) ভলান্টিয়ার বাংলাদেশ ট্রাস্ট একটি অরাজনৈতিক, স্বচ্ছ ও স্বেচ্ছাসেবক-নির্ভর অলাভজনক সংস্থা। আমাদের মূল লক্ষ্য — যুব দক্ষতা উন্নয়ন, জরুরি দুর্যোগ ত্রাণ এবং সামাজিক স্বাস্থ্য ও পরিবেশ সুরক্ষা।',
+      items: aboutItems,
+    },
+    create: {
+      id: aboutSectionId,
+      taglineEn: 'Together for Humanity & Bangladesh',
+      taglineBn: 'মানবতার সেবায়, আগামীর বাংলাদেশ গড়ায়',
+      titleEn: 'Who we are',
+      titleBn: 'আমরা কারা',
+      contentEn:
+        'Founded in 2017 and registered under the Trust Act (Reg. S-13111/2019), Volunteer Bangladesh Trust is a non-political, transparent, volunteer-led charitable organisation operating across Bangladesh. Guided by our Board of Trustees and active district chapters, we focus on Youth Skill Development, Rapid Disaster Relief, and Community Health & Environmental Action.',
+      contentBn:
+        '২০১৭ সালে প্রতিষ্ঠিত এবং ট্রাস্ট অ্যাক্টে নিবন্ধিত (নিবন্ধন নং S-13111/2019) ভলান্টিয়ার বাংলাদেশ ট্রাস্ট একটি অরাজনৈতিক, স্বচ্ছ ও স্বেচ্ছাসেবক-নির্ভর অলাভজনক সংস্থা। আমাদের মূল লক্ষ্য — যুব দক্ষতা উন্নয়ন, জরুরি দুর্যোগ ত্রাণ এবং সামাজিক স্বাস্থ্য ও পরিবেশ সুরক্ষা।',
       image: '/images/home/about-team.svg',
       items: aboutItems,
     },
@@ -452,9 +499,13 @@ async function main() {
       tagEn: 'Regular program',
       tagBn: 'নিয়মিত কার্যক্রম',
       excerptEn:
-        'IT, driving, chef, videography, English and technical courses that turn unemployed youth into skilled workers.',
+        'IT, driving, culinary arts, videography, spoken English, and technical courses turning unemployed youth into self-reliant professionals.',
       excerptBn:
         'আইটি, ড্রাইভিং, শেফ, ভিডিওগ্রাফি, ইংরেজি ও কারিগরি কোর্সের মাধ্যমে কর্মহীন যুবকদের দক্ষ জনশক্তিতে রূপান্তর।',
+      contentEn:
+        'Our NSDA-registered Skill Development Institute equips young men and women from low-income backgrounds with practical, job-ready vocational training.\n\nEach cohort receives hands-on lab instruction across Web & Graphic Design, Industrial Electrical Trades, Professional Driving, Culinary Arts, and Business Communication, followed by active job-placement mentorship with partner employers across Bangladesh.\n\n100% of donor contributions to this programme subsidize tuition, lab tools, and examination fees for deserving trainees.',
+      contentBn:
+        'আমাদের এনএসডিএ নিবন্ধিত স্কিল ডেভেলপমেন্ট ইনস্টিটিউট অসচ্ছল পরিবারের তরুণ-তরুণীদের বাস্তবমুখী কারিগরি ও পেশাগত প্রশিক্ষণ প্রদান করে।\n\nওয়েব ও গ্রাফিক ডিজাইন, ইলেকট্রিক্যাল ট্রেড, ড্রাইভিং এবং কুলিনারি আর্টসের হাতে-কলমে প্রশিক্ষণের পাশাপাশি কর্মসংস্থান সহায়তায় কাজ করে আমাদের ক্যারিয়ার ডেস্ক।',
       image: '/images/activities/skill.svg',
       featured: true,
     },
@@ -465,112 +516,142 @@ async function main() {
       tagEn: 'Annual program',
       tagBn: 'বার্ষিক কার্যক্রম',
       excerptEn:
-        'Every year thousands of underprivileged families receive a share of Qurbani meat in the days of Eid.',
+        'Every Eid-ul-Adha, thousands of underserved families across rural and char regions receive fresh Qurbani meat.',
       excerptBn:
         'প্রতি বছর ঈদের দিনগুলোতে হাজারো অসহায় পরিবারের কাছে পৌঁছে দেওয়া হয় কুরবানীর গোশত।',
+      contentEn:
+        'For thousands of rural day-labourers, river-island residents, and orphaned households, Eid-ul-Adha is the sole occasion in the year to enjoy fresh nutritious meat.\n\nThrough verified district chapters, VBT coordinates hygienic procurement, veterinary checks, and doorstep cold-chain distribution across poverty-prone upazilas in northern, coastal, and haor districts.\n\nEvery donor receives verified batch tracking via our payment authorization system.',
+      contentBn:
+        'চরাঞ্চল, হাওর ও প্রত্যন্ত গ্রামের হাজারো শ্রমজীবী ও এতিম পরিবারের জন্য ঈদুল আজহায় বিশুদ্ধ ও সুষম প্রোটিন পৌঁছে দেয় সবার জন্য কুরবানী প্রকল্প।\n\nজেলা স্বেচ্ছাসেবক শাখার মাধ্যমে স্বাস্থ্যসম্মত ব্যবস্থাপনায় সরাসরি তালিকাভুক্ত পরিবারের হাতে গোশত পৌঁছে দেওয়া হয়।',
       image: '/images/activities/qurbani.svg',
       featured: true,
     },
     {
       slug: 'iftar-distribution',
-      titleEn: 'Iftar Distribution',
-      titleBn: 'ইফতার বিতরণ',
+      titleEn: 'Iftar & Ramadan Food Packs',
+      titleBn: 'ইফতার ও রমজান খাদ্য সহায়তা',
       tagEn: 'Annual program',
       tagBn: 'বার্ষিক কার্যক্রম',
       excerptEn:
-        'Hot iftar served to fasting people on streets, in mosques and in poor neighbourhoods every Ramadan.',
+        'Hot nutritious iftar meals served daily on streets, hospitals, and low-income neighbourhoods alongside monthly family ration packs.',
       excerptBn:
-        'প্রতি রমজানে পথে, মসজিদে ও অসচ্ছল এলাকায় রোজাদারদের জন্য গরম ইফতারের আয়োজন।',
+        'প্রতি রমজানে পথে, হাসপাতালে ও অসচ্ছল এলাকায় গরম ইফতার ও পরিবারের খাদ্যসামগ্রী বিতরণ।',
+      contentEn:
+        'Throughout Ramadan, dedicated volunteer kitchen teams prepare and serve warm iftar meals at major railway hubs, public hospital wards, and urban day-labourer shelters.\n\nIn addition to daily street iftar boxes, VBT distributes 15-day essential dry ration packages (rice, lentils, oil, dates, chickpeas, and nutrition staples) directly to elderly, widowed, and disabled households.',
+      contentBn:
+        'পুরো রমজান মাসজুড়ে রেলস্টেশন, সরকারি হাসপাতাল এবং শ্রমজীবী এলাকায় প্রতিদিন তাজা ও স্বাস্থ্যকর ইফতার পৌঁছে দেন আমাদের স্বেচ্ছাসেবকরা।\n\nপাশাপাশি বিধবা, প্রবীণ ও প্রতিবন্ধী পরিবারের জন্য ১৫ দিনের শুকনো খাদ্য প্যাকেট বিতরণ করা হয়।',
       image: '/images/activities/iftar.svg',
       featured: true,
     },
     {
       slug: 'winter-clothes-distribution',
-      titleEn: 'Winter Clothes Distribution',
+      titleEn: 'Winter Warmth Drive',
       titleBn: 'শীতবস্ত্র বিতরণ',
       tagEn: 'Seasonal program',
       tagBn: 'মৌসুমি কার্যক্রম',
       excerptEn:
-        'Blankets and warm clothes reach the cold-stricken poor across the northern districts every winter.',
+        'Heavy blankets, thermal shawls, and children’s winter jackets delivered to northern river-island and tea-garden communities.',
       excerptBn:
-        'প্রতি শীতে উত্তরাঞ্চলের দুঃস্থ মানুষের কাছে পৌঁছে দেওয়া হয় কম্বল ও শীতবস্ত্র।',
+        'প্রতি শীতে উত্তরাঞ্চল ও চা-বাগান এলাকার দুঃস্থ মানুষের কাছে পৌঁছে দেওয়া হয় কম্বল ও শীতবস্ত্র।',
+      contentEn:
+        'Severe cold waves across Kurigram, Panchagarh, Rangpur, Sylhet tea estates, and remote char settlements hit elderly residents and school children hardest.\n\nOur winter convoys verify households in advance using local volunteer surveys so heavy quilted blankets, children’s hoodies, and woollen caps reach families most exposed to freezing nights.',
+      contentBn:
+        'পঞ্চগড়, কুড়িগ্রাম, রংপুর ও সিলেট চা-বাগান অঞ্চলের তীব্র শীতে সবচেয়ে অসহায় প্রবীণ ও শিশুদের মাঝে ভারী কম্বল ও গরম পোশাক পৌঁছে দেওয়া হয়।\n\nআগাম জরিপের মাধ্যমে প্রকৃত অসহায় পরিবার নির্বাচন করে বিতরণ সম্পন্ন করা হয়।',
       image: '/images/activities/winter.svg',
       featured: false,
     },
     {
       slug: 'tree-plantation',
-      titleEn: 'Tree Plantation',
-      titleBn: 'বৃক্ষরোপণ',
+      titleEn: 'Green Bangladesh Tree Plantation',
+      titleBn: 'সবুজ বাংলাদেশ বৃক্ষরোপণ',
       tagEn: 'Environment program',
       tagBn: 'পরিবেশ কার্যক্রম',
       excerptEn:
-        'Hundreds of thousands of fruit and timber saplings planted nationwide to heal the environment.',
+        'Native fruit, medicinal, and coastal mangrove saplings planted along schools, embankments, and cyclone shelters.',
       excerptBn:
-        'পরিবেশ রক্ষায় সারা দেশে লক্ষ লক্ষ ফল ও কাঠ-গাছের চারা রোপণ।',
+        'পরিবেশ ও উপকূল রক্ষায় স্কুল, বেড়িবাঁধ ও সারা দেশে ফলদ ও ওষুধি গাছের চারা রোপণ।',
+      contentEn:
+        'Facing rising heatwaves and coastal erosion, Volunteer Bangladesh Trust mobilizes youth chapters every monsoon to plant and care for native mango, jackfruit, neem, arjun, and coastal saplings.\n\nStudent volunteers tag and monitor sapling survival rates for 12 months alongside partnering primary schools and community clubs.',
+      contentBn:
+        'উপকূলীয় ভাঙন রোধ ও পরিবেশের ভারসাম্য রক্ষায় প্রতি বর্ষায় আমাদের স্বেচ্ছাসেবক শাখাগুলো আম, কাঁঠাল, নিম ও অর্জুনসহ দেশীয় চারা রোপণ করে।\n\nস্কুল শিক্ষার্থীদের সম্পৃক্ত করে চারাগাছের পরিচর্যা নিয়মিত তদারকি করা হয়।',
       image: '/images/activities/tree.svg',
       featured: false,
     },
     {
       slug: 'flood-relief',
-      titleEn: 'Emergency Flood Relief',
-      titleBn: 'জরুরি বন্যা ত্রাণ',
+      titleEn: 'Emergency Flood & Disaster Relief',
+      titleBn: 'জরুরি বন্যা ও দুর্যোগ ত্রাণ',
       tagEn: 'Emergency response',
       tagBn: 'জরুরি সেবা',
       excerptEn:
-        'Reaching flood-hit families with food, pure water, medicine and shelter during national emergencies.',
+        'Rapid boat-borne deployment of emergency dry food, ORS, water purification tablets, hygiene kits, and medical aid during floods.',
       excerptBn:
-        'দুর্যোগে পানি-বন্দি মানুষের কাছে খাদ্য, বিশুদ্ধ পানি, ওষুধ ও আশ্রয় পৌঁছে দেওয়া।',
+        'দুর্যোগে পানিবন্দি মানুষের কাছে নৌযানে খাদ্য, বিশুদ্ধ পানি, ওষুধ ও আশ্রয় পৌঁছে দেওয়া।',
+      contentEn:
+        'When flash floods or cyclones strike Sylhet, Sunamganj, Feni, Noakhali, or Jamuna basin districts, VBT activates emergency rescue boats within 24 hours.\n\nPackages include ready-to-eat high-energy food, bottled drinking water, Oral Rehydration Saline, water-purifying tablets, essential medicines, and post-flood housing repair materials — backed by published district dispatch logs.',
+      contentBn:
+        'সিলেট, সুনামগঞ্জ, ফেনী, নোয়াখালী কিংবা যমুনা অববাহিকায় বন্যা বা ঘূর্ণিঝড় আঘাত হানলে ২৪ ঘণ্টার মধ্যেই ভলান্টিয়ার বাংলাদেশ ট্রাস্টের জরুরি দল মাঠে নামে।\n\nশুকনো খাবার, খাবার স্যালাইন, পানি বিশুদ্ধকরণ ট্যাবলেট ও প্রয়োজনীয় ওষুধসহ ত্রাণ পৌঁছে দেওয়া হয়।',
       image: '/images/activities/relief.svg',
       featured: true,
     },
     {
       slug: 'tubewell-and-water',
-      titleEn: 'Tubewell & Water Purifier Installation',
-      titleBn: 'নলকূপ ও পানি শোধনাগার স্থাপন',
+      titleEn: 'Safe Drinking Water & Tubewells',
+      titleBn: 'নলকূপ ও নিরাপদ পানি প্রকল্প',
       tagEn: 'Safe water program',
       tagBn: 'সুপেয় পানি কার্যক্রম',
       excerptEn:
-        'Arsenic-free safe drinking water for villages through tubewells and water purifiers.',
+        'Deep arsenic-free tubewells and salinity-filtration plants built for remote villages and cyclone-affected coastal belts.',
       excerptBn:
-        'নলকূপ ও পানি শোধনাগারের মাধ্যমে গ্রামাঞ্চলে আর্সেনিকমুক্ত নিরাপদ পানি।',
+        'নলকূপ ও পানি শোধনাগারের মাধ্যমে গ্রামাঞ্চলে আর্সেনিক ও লবণমুক্ত নিরাপদ পানি।',
+      contentEn:
+        'Millions across coastal Satkhira, Khulna, Bagerhat, and northern rural hamlets walk miles daily for clean water free from arsenic or salinity.\n\nVBT conducts hydrogeological depth testing before installing shared deep-tube wells and rainwater-harvesting filters that serve 15–40 neighbouring families year-round.',
+      contentBn:
+        'উপকূলীয় লবণাক্ত ও আর্সেনিকপ্রবণ এলাকায় বিশুদ্ধ পানির সংকট নিরসনে আমরা গভীর নলকূপ এবং পানি শোধন ফিল্টার স্থাপন করি।\n\nপ্রতিটি নলকূপের পানি ল্যাব পরীক্ষার মাধ্যমে নিরাপদ নিশ্চিত করা হয়।',
       image: '/images/activities/water.svg',
       featured: false,
     },
     {
       slug: 'self-reliance',
-      titleEn: 'Self-reliance & Entrepreneurship',
-      titleBn: 'আত্মকর্মসংস্থান ও উদ্যোক্তা',
+      titleEn: 'Self-Reliance & Livelihood Support',
+      titleBn: 'আত্মকর্মসংস্থান ও জীবিকা সহায়তা',
       tagEn: 'Livelihood program',
       tagBn: 'জীবিকা কার্যক্রম',
       excerptEn:
-        'Rickshaw vans, sewing machines, shop tools and micro-grants that make people breadwinners again.',
+        'Vans, sewing machines, livestock, and small grocery stock grants empowering widowed mothers and recovering families to earn independently.',
       excerptBn:
-        'রিকশা-ভ্যান, সেলাই মেশিন, দোকান সরঞ্জাম ও ক্ষুদ্র অনুদান দিয়ে মানুষের আবারও রোজগার সচল।',
+        'রিকশা-ভ্যান, সেলাই মেশিন, ক্ষুদ্র দোকান সরঞ্জাম ও অনুদান দিয়ে পরিবারের স্থায়ী আয় সচল করা।',
+      contentEn:
+        'Instead of temporary handouts alone, our Livelihood Support Committee pairs verified low-income households with sustainable productive assets tailored to their local market — sewing machines, cargo vans, goat-rearing units, or micro-shop inventory.\n\nField coordinators follow up every 90 days to ensure household income stability.',
+      contentBn:
+        'সাময়িক সাহায্যের পরিবর্তে স্থায়ী স্বাবলম্বিতা গড়ে তুলতে অসচ্ছল ও বিধবা পরিবারকে সেলাই মেশিন, ভ্যান, ক্ষুদ্র ব্যবসার পুঁজি ও কারিগরি সরঞ্জাম দেওয়া হয়।',
       image: '/images/activities/self-reliance.svg',
       featured: false,
     },
     {
       slug: 'scholarships',
-      titleEn: 'Scholarships for Outstanding Students',
-      titleBn: 'মেধাবী শিক্ষার্থীদের জন্য বৃত্তি',
+      titleEn: 'Merit & Need-Based Student Scholarships',
+      titleBn: 'মেধাবী ও অসচ্ছল শিক্ষার্থী বৃত্তি',
       tagEn: 'Education program',
       tagBn: 'শিক্ষা কার্যক্রম',
       excerptEn:
-        'Merit-based and need-based scholarships keep talented students of hifz, madrasah and academia learning.',
+        'Monthly educational stipends, textbooks, and exam fees preventing dropouts among bright students across schools, colleges, and madrasahs.',
       excerptBn:
-        'মেধা ও প্রয়োজনের ভিত্তিতে বৃত্তি পেয়ে হিফজ, মাদরাসা ও সাধারণ শিক্ষার মেধাবী শিক্ষার্থীরা শেখা চালিয়ে যায়।',
+        'মাসিক বৃত্তি, বই ও পরীক্ষার ফি সহায়তায় স্কুল, কলেজ ও মাদরাসার মেধাবী শিক্ষার্থীদের পড়াশোনা অব্যাহত রাখা।',
+      contentEn:
+        'Financial hardship should never cut short a promising student’s education. VBT awards annual renewable stipends covering school/college tuition, textbooks, and board exam registration fees to high-achieving students from orphaned or low-income households nationwide.',
+      contentBn:
+        'আর্থিক সংকটে যেন কোনো মেধাবী শিক্ষার্থীর পড়াশোনা থেমে না যায়, সে লক্ষ্যে স্কুল-কলেজ-মাদরাসার শিক্ষার্থীদের মাসিক বৃত্তি ও পরীক্ষার ফি প্রদান করা হয়।',
       image: '/images/activities/scholarship.svg',
       featured: false,
     },
   ];
   for (let i = 0; i < activities.length; i++) {
     const a = activities[i];
-    const contentEn = `${a.excerptEn}\n\nBismillah, this activity is run by the volunteers and donors of Volunteer Bangladesh Trust. Funds are spent transparently and every programme is audited. Join us — your support makes it happen.`;
-    const contentBn = `${a.excerptBn}\n\nভলান্টিয়ার বাংলাদেশ ট্রাস্টের স্বেচ্ছাসেবক ও দাতাদের মাধ্যমে এই কার্যক্রম পরিচালিত হয়। প্রতিটি কার্যক্রমের অর্থ স্বচ্ছভাবে ব্যয় হয় এবং নিরীক্ষা করা হয়। আপনার সাহায্যই একে সম্ভব করে।`;
     await prisma.activity.upsert({
       where: { slug: a.slug },
-      update: { ...a, contentEn, contentBn },
-      create: { ...a, order: i, contentEn, contentBn },
+      update: { ...a },
+      create: { ...a, order: i },
     });
   }
 
@@ -579,36 +660,39 @@ async function main() {
   // ---------------------------------------------------------------------------
   const funds = [
     {
-      titleEn: 'Flood Relief Fund 2024',
-      titleBn: 'বন্যা ত্রাণ তহবিল ২০২৪',
+      titleEn: 'Emergency Flood Relief Fund',
+      titleBn: 'জরুরি বন্যা ত্রাণ তহবিল',
       descriptionEn:
-        'All-out relief for flood-affected families — food, water, medicine and shelter.',
+        'Rapid food, clean water, ORS, essential medicine, and shelter support for flood-affected families across Bangladesh.',
       descriptionBn:
-        'বন্যা কবলিত পরিবারের জন্য সর্বাত্মক ত্রাণ — খাদ্য, পানি, ওষুধ ও আশ্রয়।',
-      target: new Prisma.Decimal('1000000000'),
-      raised: new Prisma.Decimal('612500000'),
+        'বন্যা কবলিত পরিবারের জন্য খাদ্য, বিশুদ্ধ পানি, ওষুধ ও আশ্রয় সহায়তায় জরুরি ত্রাণ তহবিল।',
+      image: '/images/activities/relief.svg',
+      target: new Prisma.Decimal('5000000'),
+      raised: new Prisma.Decimal('3420000'),
       order: 0,
       countdownEnabled: true,
     },
     {
-      titleEn: 'Zakat Fund',
-      titleBn: 'যাকাত তহবিল',
+      titleEn: 'Safe Water & Livelihood Fund',
+      titleBn: 'সুপেয় পানি ও জীবিকা তহবিল',
       descriptionEn:
-        'Your Zakat reaches widows, orphans and the poor through verified channels.',
+        'Arsenic-free deep tubewells, Zakat-eligible family rehabilitation, and student scholarships for deserving households.',
       descriptionBn:
-        'আপনার যাকাত বিধবা, এতিম ও অসহায় মানুষের কাছে পৌঁছায় নির্ভরযোগ্য মাধ্যমে।',
-      target: new Prisma.Decimal('500000000'),
-      raised: new Prisma.Decimal('238000000'),
+        'নলকূপ স্থাপন, কর্মসংস্থান সৃষ্টি এবং অসচ্ছল পরিবারের শিক্ষার্থী বৃত্তির নির্ভরযোগ্য তহবিল।',
+      image: '/images/activities/water.svg',
+      target: new Prisma.Decimal('3500000'),
+      raised: new Prisma.Decimal('2180000'),
       order: 1,
       countdownEnabled: false,
     },
     {
-      titleEn: 'Qurbani Fund',
-      titleBn: 'কুরবানী তহবিল',
-      descriptionEn: 'Give a share of Qurbani to families who never taste meat on Eid.',
-      descriptionBn: 'ঈদে যারা কুরবানীর গোশত পায় না, তাদের কাছে একটি অংশ পৌঁছে দিন।',
-      target: new Prisma.Decimal('60000000'),
-      raised: new Prisma.Decimal('41100000'),
+      titleEn: 'Seasonal Drives & Qurbani Fund',
+      titleBn: 'মৌসুমি মানবিক ও কুরবানী তহবিল',
+      descriptionEn: 'Annual winter blankets, Ramadan food packs, and Qurbani outreach for remote communities.',
+      descriptionBn: 'শীতবস্ত্র, রমজান খাদ্য সহায়তা ও কুরবানীর মাংস প্রান্তিক পরিবারের কাছে পৌঁছানোর তহবিল।',
+      image: '/images/activities/qurbani.svg',
+      target: new Prisma.Decimal('2500000'),
+      raised: new Prisma.Decimal('1640000'),
       order: 2,
       countdownEnabled: false,
     },
@@ -666,46 +750,56 @@ async function main() {
   const posts = [
     {
       slug: 'ramadan-iftar-2026',
-      titleEn: '10,000 iftar served every day of Ramadan',
-      titleBn: 'রমজানে প্রতিদিন ১০ হাজার ইফতার',
+      titleEn: '10,000 iftar served every day of Ramadan across 20 zones',
+      titleBn: 'রমজানে প্রতিদিন ১০ হাজার ইফতার বিতরণ — ২০টি জোনে স্বেচ্ছাসেবীদের নিরলস সেবা',
       excerptEn:
-        'With your donations, our volunteers served hot iftar to thousands of fasting people across Dhaka.',
+        'With your contributions, our volunteer teams served warm daily iftar meals across transport hubs, hospitals, and low-income neighbourhoods in Dhaka and partner districts.',
       excerptBn:
-        'আপনার দানের মাধ্যমে আমাদের স্বেচ্ছাসেবকরা ঢাকার হাজারো রোজাদারের হাতে গরম ইফতার পৌঁছে দিয়েছেন।',
+        'আপনার সহযোগিতায় আমাদের স্বেচ্ছাসেবক দল ঢাকা ও বিভিন্ন জেলায় প্রতিদিন হাজারো রোজাদারের হাতে গরম ইফতার পৌঁছে দিয়েছেন।',
+      contentEn:
+        'With your generous support, Volunteer Bangladesh Trust coordinated over 250 active student and youth volunteers across 20 designated zones to prepare and distribute 10,000 hygienic iftar packs daily throughout Ramadan.\n\nEach evening’s menu focused on high-nutrition staples — freshly cooked khichuri/tehari, dates, seasonal fruit, and bottled drinking water — delivered directly outside railway stations, public medical wards, rickshaw garages, and informal settlements before Maghrib.\n\nBeyond daily hot meals, field teams also delivered 15-day dry family ration parcels to widowed mothers and elderly residents unable to queue in person. Full batch expenses and zone logs are verified by our internal audit team.',
+      contentBn:
+        'আপনার সহযোগিতায় রমজান মাসজুড়ে ঢাকার ২০টি জোনে ২৫০-এর বেশি স্বেচ্ছাসেবক প্রতিদিন ১০,০০০ প্যাকেট তাজা ও স্বাস্থ্যসম্মত ইফতার পৌঁছে দিয়েছেন।\n\nরেলস্টেশন, সরকারি হাসপাতাল ওয়ার্ড এবং শ্রমজীবী এলাকায় সময়মতো ইফতার পৌঁছানোর পাশাপাশি বিধবা ও প্রবীণ পরিবারে ১৫ দিনের খাদ্যসামগ্রীও বিতরণ করা হয়েছে। প্রতিটি ব্যয় আমাদের অভ্যন্তরীণ অডিট টিম কর্তৃক যাচাইকৃত।',
       image: '/images/blog/iftar.svg',
-      author: 'VBT Editorial',
+      author: 'VBT Field Operations',
     },
     {
       slug: 'flood-relief-update',
-      titleEn: 'Flood relief reaches 40,000 families',
-      titleBn: 'বন্যা ত্রাণ পৌঁছেছে ৪০ হাজার পরিবারে',
+      titleEn: 'Flood relief reaches 40,000 families — Field Dispatch & Fund Report',
+      titleBn: 'বন্যা ত্রাণ পৌঁছেছে ৪০ হাজার পরিবারে — মাঠ পর্যায়ের প্রতিবেদন ও হিসাব',
       excerptEn:
-        'An update on the emergency flood response — where every taka went and what comes next.',
+        'An operational update from Sylhet, Sunamganj, Feni, and Jamuna basin districts — detailing boat dispatch routes, relief kit contents, and rehabilitation next steps.',
       excerptBn:
-        'জরুরি বন্যা সাড়া কার্যক্রমের সর্বশেষ তথ্য — কোথায় ব্যয় হয়েছে প্রতিটি টাকা এবং সামনে কী।',
+        'জরুরি বন্যা সাড়া কার্যক্রমের সর্বশেষ তথ্য — নৌযান রুট, ত্রাণ সামগ্রী এবং পুনর্বাসন পরিকল্পনা।',
+      contentEn:
+        'During severe flash flooding across northeastern and southeastern districts, Volunteer Bangladesh Trust deployed eight regional rapid-response teams with motorized country boats to reach marooned union parishads cut off from highway access.\n\nEach standardized family relief pack (valued at ৳1,450) contained 10 kg rice, 2 kg lentils, 1 litre soybean oil, 2 kg flattened rice (chira), molasses, Oral Rehydration Saline, water purification tablets, candles, matches, and primary first-aid supplies.\n\nAll incoming bKash, Nagad, and bank donations were verified individually via our Payment Authorization Desk, enabling transparent procurement and upcoming post-flood tubewell disinfection and house-repair grants.',
+      contentBn:
+        'উত্তর-পূর্বাঞ্চল ও দক্ষিণ-পূর্বাঞ্চলের ভয়াবহ বন্যায় বিচ্ছিন্ন ইউনিয়নে নৌযানে ত্রাণ পৌঁছে দিয়েছে ভলান্টিয়ার বাংলাদেশ ট্রাস্টের ৮টি আঞ্চলিক জরুরি দল।\n\nপ্রতিটি পরিবারকে চাল, ডাল, তেল, চিড়া, গুড়, খাবার স্যালাইন, পানি বিশুদ্ধকরণ ট্যাবলেট ও প্রাথমিক ওষুধসহ পূর্ণাঙ্গ প্যাকেট সরবরাহ করা হয়েছে। প্রাপ্ত সকল অনুদান যাচাই সাপেক্ষে স্বচ্ছভাবে ব্যয় করা হয়েছে।',
       image: '/images/blog/relief.svg',
-      author: 'VBT Editorial',
+      author: 'VBT Disaster Response Desk',
     },
     {
       slug: 'skill-institute-2500-graduates',
-      titleEn: '2,500+ skilled graduates placed in jobs',
-      titleBn: '২৫০০+ দক্ষ গ্র্যাজুয়েট পেলেন কর্মসংস্থান',
+      titleEn: '2,500+ skilled graduates placed in dignified employment',
+      titleBn: '২৫০০+ দক্ষ গ্র্যাজুয়েট পেলেন সম্মানজনক কর্মসংস্থান',
       excerptEn:
-        'The Skill Development Institute celebrates another batch entering the workforce and the economy.',
+        'The VBT Skill Development Institute celebrates another graduating cohort entering software support, electrical engineering, hospitality, and logistics roles.',
       excerptBn:
-        'স্কিল ডেভেলপমেন্ট ইনস্টিটিউটের আরেকটি ব্যাচ কাজের জগতে পা রাখছে।',
+        'স্কিল ডেভেলপমেন্ট ইনস্টিটিউটের আরেকটি ব্যাচ কারিগরি ও পেশাগত দক্ষতা নিয়ে কাজের জগতে পা রাখছে।',
+      contentEn:
+        'Empowering youth with marketable skills remains one of Volunteer Bangladesh Trust’s highest-leverage investments against generational poverty. Since inception, more than 2,500 trainees from modest rural and urban families have completed NSDA-aligned certification tracks.\n\nGraduates undergo 12–16 weeks of lab training in Graphic & Web Design, Electrical Installation, Safe Driving, Culinary Operations, and Spoken English before attending on-campus employer interviews.\n\nOver 78% of recent graduates secured employment or launched freelance/micro-enterprise work within 90 days of graduation — multiplying donor impact year after year.',
+      contentBn:
+        'যুবসমাজকে কারিগরি দক্ষতায় গড়ে তোলাই দারিদ্র্য বিমোচনের সবচেয়ে টেকসই পথ। প্রতিষ্ঠার পর থেকে ২,৫০০-এরও বেশি শিক্ষার্থী আমাদের ইনস্টিটিউট থেকে প্রশিক্ষণ নিয়ে দেশ-বিদেশে কর্মসংস্থান ও ফ্রিল্যান্সিংয়ে যুক্ত হয়েছেন।\n\nগ্রাফিক ও ওয়েব ডিজাইন, ইলেকট্রিক্যাল, ড্রাইভিং ও শেফ প্রশিক্ষণ শেষে সাম্প্রতিক ব্যাচের ৭৮%-এর বেশি শিক্ষার্থী ৯০ দিনের মধ্যে কাজের সুযোগ পেয়েছেন।',
       image: '/images/blog/skill.svg',
-      author: 'VBT Editorial',
+      author: 'VBT Education & Skills Wing',
     },
   ];
   for (let i = 0; i < posts.length; i++) {
     const p = posts[i];
-    const contentEn = `${p.excerptEn}\n\nLorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Every donation to this cause is used transparently and reported publicly.\n\nAliqua id fugiat nostrud irure ex duis ea quis id quis ad et. Sunt qui esse pariatur duis deserunt mollit dolore cillum minim tempor enim.`;
-    const contentBn = `${p.excerptBn}\n\nভলান্টিয়ার বাংলাদেশ ট্রাস্ট প্রতিটি দানের টাকা স্বচ্ছভাবে ব্যয় করে এবং প্রকাশ্যে হিসাব প্রকাশ করে।\n\nআপনার সহযোগিতায় এই সেবা অব্যাহত থাকুক।`;
     await prisma.blogPost.upsert({
       where: { slug: p.slug },
-      update: { ...p, contentEn, contentBn },
-      create: { ...p, contentEn, contentBn },
+      update: p,
+      create: p,
     });
   }
 
@@ -714,24 +808,27 @@ async function main() {
   // ---------------------------------------------------------------------------
   const notices = [
     {
-      titleEn: 'Qurbani registration now open',
-      titleBn: 'কুরবানী রেজিস্ট্রেশন শুরু হয়েছে',
+      titleEn: 'Qurbani share registration open for remote district outreach',
+      titleBn: 'প্রান্তিক অঞ্চলের জন্য কুরবানী শেয়ার রেজিস্ট্রেশন চলছে',
       contentEn:
-        'Register your Qurbani share before Eid. The last date of registration is two days before Eid-ul-Adha.',
-      contentBn: 'ঈদুল আজহার দুই দিন আগে পর্যন্ত কুরবানীর অংশ রেজিস্ট্রেশন করা যাবে।',
+        'Register your Qurbani contribution through the Donate or Qurbani Fund portal before Eid-ul-Adha. Confirmed Mobile Banking / Bank Transfer proofs receive verified batch tracking numbers.',
+      contentBn: 'ঈদুল আজহার দুই দিন আগে পর্যন্ত নির্ধারিত মোবাইল ব্যাংকিং বা ব্যাংকের মাধ্যমে কুরবানীর অংশ নিবন্ধন করা যাবে।',
     },
     {
-      titleEn: 'Annual report 2025 published',
-      titleBn: 'বাৎসরিক প্রতিবেদন ২০২৫ প্রকাশিত',
+      titleEn: 'Annual Impact & Financial Transparency Summary (FY 2025)',
+      titleBn: 'বার্ষিক কার্যক্রম ও আর্থিক স্বচ্ছতা প্রতিবেদন (২০২৫)',
       contentEn:
-        'Read the audited annual report with the full income and expenditure statement of last year.',
-      contentBn: 'গত বছরের নিরীক্ষিত আয়-ব্যয়সহ বাৎসরিক প্রতিবেদন পাঠ করুন।',
+        'Fiscal Year 2025 Audited Highlights: 40,000+ flood-affected households assisted, 2,500+ youth trained across skill cohorts, 120+ safe drinking water tubewells installed, and 94.2% direct programme allocation. For the full certified audit PDF, email info@volunteerbdtrust.org with your request.',
+      contentBn:
+        '২০২৫ অর্থবছরের নিরীক্ষিত সারসংক্ষেপ: ৪০,০০০+ বন্যার্ত পরিবারে ত্রাণ, ২,৫০০+ যুব প্রশিক্ষণ ও ১২০+ নলকূপ স্থাপন সম্পন্ন হয়েছে এবং সংগৃহীত তহবিলের ৯৪.২% সরাসরি প্রকল্পে ব্যয় হয়েছে। পূর্ণাঙ্গ অডিট কপির জন্য info@volunteerbdtrust.org-এ ইমেইল করুন।',
     },
     {
-      titleEn: 'Volunteer drive for Ramadan',
-      titleBn: 'রমজানে স্বেচ্ছাসেবক আহ্বান',
-      contentEn: 'We are looking for volunteers for iftar distribution in 20 zones of Dhaka city.',
-      contentBn: 'ঢাকার ২০টি জোনে ইফতার বিতরণে আমরা স্বেচ্ছাসেবক খুঁজছি।',
+      titleEn: 'Volunteer Call — Cleanliness & Medical Camp Chapters',
+      titleBn: 'স্বেচ্ছাসেবক আহ্বান — পরিচ্ছন্নতা ও মেডিকেল ক্যাম্প শাখা',
+      contentEn:
+        'Active students, doctors, paramedics, and coordinators across Dhaka, Chattogram, Sylhet, and Cox’s Bazar can register via the Get Involved or Membership page to join upcoming field campaigns.',
+      contentBn:
+        'ঢাকা, চট্টগ্রাম, সিলেট ও কক্সবাজারসহ বিভিন্ন জেলায় আসন্ন পরিচ্ছন্নতা ও ফ্রি মেডিকেল ক্যাম্পে অংশ নিতে স্বেচ্ছাসেবক হিসেবে যুক্ত হোন।',
     },
   ];
   for (let i = 0; i < notices.length; i++) {

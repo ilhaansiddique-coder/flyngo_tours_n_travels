@@ -4,34 +4,53 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import {
+  Activity,
+  BadgeCheck,
   CalendarDays,
+  Crown,
+  FileEdit,
+  Inbox,
   LayoutDashboard,
   LayoutTemplate,
   LogOut,
   Loader2,
+  Settings,
   ShieldCheck,
   Users,
 } from 'lucide-react';
 import { adminFetch, clearAdminToken, getAdminToken } from '@/lib/admin-api';
 import { cn } from '@/lib/utils';
 
-const NAV = [
+interface AdminMe {
+  id: string;
+  email: string;
+  name?: string | null;
+  role: string;
+}
+
+const BASE_NAV = [
   { href: '/admin', label: 'Dashboard', icon: LayoutDashboard },
+  { href: '/admin/cms', label: 'CMS Content', icon: FileEdit },
+  { href: '/admin/payments', label: 'Payments', icon: BadgeCheck },
+  { href: '/admin/submissions', label: 'Submissions', icon: Inbox },
   { href: '/admin/members', label: 'Members', icon: Users },
   { href: '/admin/events', label: 'Events', icon: CalendarDays },
   { href: '/admin/landing-pages', label: 'Landing Pages', icon: LayoutTemplate },
   { href: '/admin/users', label: 'Users', icon: ShieldCheck },
+  { href: '/admin/settings', label: 'Settings', icon: Settings },
 ];
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const isLogin = pathname === '/admin/login' || pathname?.endsWith('/admin/login');
+  const [me, setMe] = useState<AdminMe | null>(null);
   const [checked, setChecked] = useState(false);
 
   useEffect(() => {
     if (isLogin) {
       setChecked(false);
+      setMe(null);
       return;
     }
     const token = getAdminToken();
@@ -39,8 +58,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       router.replace('/admin/login');
       return;
     }
-    adminFetch<{ email: string }>('/admin/me')
-      .then(() => setChecked(true))
+    adminFetch<AdminMe>('/admin/me')
+      .then((res) => {
+        setMe(res);
+        setChecked(true);
+      })
       .catch(() => {
         clearAdminToken();
         router.replace('/admin/login');
@@ -51,11 +73,16 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   if (!checked) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center gap-2 text-[var(--color-ink-soft)]">
+      <div className="flex min-h-[60vh] items-center justify-center gap-2 pt-24 text-[var(--color-ink-soft)]">
         <Loader2 size={20} className="animate-spin" /> Loading dashboard…
       </div>
     );
   }
+
+  const isSuperAdmin = me?.role === 'SUPER_ADMIN';
+  const navItems = isSuperAdmin
+    ? [...BASE_NAV, { href: '/admin/audit', label: 'Audit & Control', icon: Activity }]
+    : BASE_NAV;
 
   const logout = () => {
     clearAdminToken();
@@ -64,12 +91,31 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-[80vh] bg-[var(--color-mist)]">
+    <div className="min-h-[85vh] bg-[var(--color-mist)] pt-20 md:pt-24">
       <div className="container-site flex flex-col gap-6 py-8 lg:flex-row">
-        <aside className="shrink-0 lg:w-56">
+        <aside className="shrink-0 lg:w-60">
           <div className="space-y-1 rounded-2xl border border-black/5 bg-white p-3 shadow-[var(--shadow-card)]">
-            {NAV.map((item) => {
-              const active = pathname === item.href;
+            {me ? (
+              <div className="mb-2 rounded-xl bg-[var(--color-mist)] p-3">
+                <div className="flex items-center gap-1.5">
+                  {isSuperAdmin ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#fef3d6] px-2.5 py-0.5 text-[11px] font-bold text-[#9a6300]">
+                      <Crown size={11} /> SUPER ADMIN
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--color-royal-light)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--color-royal)]">
+                      ADMIN
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1.5 truncate text-xs font-semibold text-[var(--color-ink)]">
+                  {me.email}
+                </p>
+              </div>
+            ) : null}
+
+            {navItems.map((item) => {
+              const active = pathname === item.href || pathname?.endsWith(item.href);
               const Icon = item.icon;
               return (
                 <Link

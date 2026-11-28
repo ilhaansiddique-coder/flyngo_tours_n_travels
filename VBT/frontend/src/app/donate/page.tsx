@@ -3,7 +3,8 @@ import { DonationForm } from '@/components/home/donation-form';
 import { getSiteBag } from '@/lib/get-site';
 import { getServerLang } from '@/lib/server-lang';
 
-export default async function DonatePage() {
+export default async function DonatePage({ searchParams }: { searchParams: Promise<{ fund?: string }> }) {
+  const { fund } = await searchParams;
   const lang = await getServerLang();
   const bag = await getSiteBag();
 
@@ -17,8 +18,8 @@ export default async function DonatePage() {
             : 'Your gift powers education, relief and Dawah across Bangladesh.'
         }
       />
-      <section className="pb-20 pt-4">
-        <DonationForm products={bag.products} settings={bag.settings} />
+      <section className="section-pad">
+        <DonationForm products={bag.products} settings={bag.settings} expandedPayment overlapHero={false} initialMembership={fund === 'membership'} />
       </section>
     </>
   );

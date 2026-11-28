@@ -23,9 +23,58 @@ export class CmsService {
   }
 
   async getActivityBySlug(slug: string) {
-    return this.prisma.activity.findFirst({
+    const activity = await this.prisma.activity.findFirst({
       where: { slug, published: true },
     });
+    if (!activity) return null;
+
+    const [registrations, confirmedDonations] = await Promise.all([
+      this.prisma.registration.findMany({
+        where: {
+          OR: [{ activityId: activity.id }, { slug: activity.slug }],
+          status: { not: 'REJECTED' },
+        },
+        select: { tierId: true, status: true, isWaitlisted: true, totalAmount: true },
+      }),
+      this.prisma.donation.findMany({
+        where: { activityId: activity.id, status: 'CONFIRMED' },
+        select: { amount: true },
+      }),
+    ]);
+
+    const tierCounts: Record<string, number> = {};
+    let registeredCount = 0;
+    let waitlistedCount = 0;
+    let confirmedRegistrationsTotal = 0;
+
+    for (const r of registrations) {
+      if (r.isWaitlisted || r.status === 'WAITLISTED') {
+        waitlistedCount += 1;
+      } else {
+        registeredCount += 1;
+        if (r.tierId) {
+          tierCounts[r.tierId] = (tierCounts[r.tierId] || 0) + 1;
+        }
+      }
+      if (r.status === 'APPROVED' && r.totalAmount != null) {
+        confirmedRegistrationsTotal += Number(r.totalAmount);
+      }
+    }
+
+    const confirmedDonationsTotal = confirmedDonations.reduce((acc, d) => acc + Number(d.amount || 0), 0);
+    const seedRaised = Number(activity.raisedAmount || 0);
+
+    return {
+      ...activity,
+      stats: {
+        registeredCount,
+        waitlistedCount,
+        tierCounts,
+        confirmedDonationsTotal,
+        confirmedRegistrationsTotal,
+        totalRaised: seedRaised + confirmedDonationsTotal + confirmedRegistrationsTotal,
+      },
+    };
   }
 
   async getBlogs(options: ListOptions = {}) {

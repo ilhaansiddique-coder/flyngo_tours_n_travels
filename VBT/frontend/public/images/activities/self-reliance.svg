@@ -1,12 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#4a3008"/>
-      <stop offset="100%" stop-color="#E8B65D"/>
-    </linearGradient>
-  </defs>
-  <rect width="1200" height="800" fill="url(#g)"/>
-  <circle cx="936" cy="176" r="176" fill="#E8B65D" fill-opacity="0.28"/>
-  <circle cx="216" cy="656" r="128" fill="#F8DE9E" fill-opacity="0.18"/>
-  <text x="64" y="416" font-family="Georgia, serif" font-size="54" fill="#F8DE9E" font-weight="700">Self-reliance</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800"><rect width="1200" height="800" fill="#f9efe9"/><circle cx="1040" cy="135" r="214" fill="#83a69c" opacity=".12"/><circle cx="100" cy="720" r="218" fill="#c68166" opacity=".10"/><path d="M151 661H1050" stroke="#684f49" stroke-width="5" opacity=".16"/><rect x="280" y="380" width="620" height="190" rx="20" fill="#83a69c"/><rect x="375" y="298" width="275" height="144" rx="16" fill="#c68166"/><rect x="580" y="400" width="55" height="100" rx="10" fill="#684f49"/><path d="M310 570V657M868 570V657M476 298V261H552V298" stroke="#684f49" stroke-width="19" fill="none"/><circle cx="446" cy="365" r="25" fill="#83a69c"/><path d="M732 288V470M696 317H765M745 281L785 249" stroke="#684f49" stroke-width="15" fill="none" stroke-linecap="round"/><circle cx="172" cy="244" r="12" fill="#83a69c"/><circle cx="1000" cy="455" r="9" fill="#c68166" opacity=".6"/></svg>

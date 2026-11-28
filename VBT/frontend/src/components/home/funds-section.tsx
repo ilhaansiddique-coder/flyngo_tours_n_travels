@@ -1,61 +1,114 @@
-import Link from 'next/link';
-import { SectionHeader } from '@/components/ui/button';
-import { pickField } from '@/lib/lang';
-import { getServerLang } from '@/lib/server-lang';
-import { progressPct } from '@/lib/utils';
-import type { Fund } from '@/types';
+import Link from "next/link";
+import { ChevronRight } from "lucide-react";
+import { Button, SectionHeader } from "@/components/ui/button";
+import { assetUrl } from "@/lib/api";
+import { getCmsStyles } from "@/lib/cms-style";
+import { pickField } from "@/lib/lang";
+import { getServerLang } from "@/lib/server-lang";
+import type { Fund } from "@/types";
+
+const FALLBACK_FUND_IMAGES = [
+  "/images/activities/relief.svg",
+  "/images/activities/scholarship.svg",
+  "/images/activities/qurbani.svg",
+];
 
 export async function FundsSection({ funds }: { funds: Fund[] }) {
   const lang = await getServerLang();
   if (!funds?.length) return null;
 
+  const bn = lang === "bn";
+  const items = funds.slice(0, 3);
+
   return (
-    <section className="section-pad bg-[var(--color-mist)]">
-      <div className="container-site">
-        <SectionHeader title="Funds" />
-        <div className="mt-12 grid gap-6 md:grid-cols-3">
-          {funds.map((fund) => {
+    <section
+      className="relative overflow-hidden py-9 sm:py-12"
+      style={{
+        backgroundColor: "#f3f6f4",
+        backgroundImage: `radial-gradient(rgba(9, 144, 74, 0.06) 1px, transparent 1px)`,
+        backgroundSize: "22px 22px",
+      }}
+    >
+      <div className="container-site relative z-10">
+        <SectionHeader
+          title={bn ? "অনুদান তহবিলসমূহ" : "Donation Funds"}
+          subtitle={
+            bn
+              ? "সর্বসাধারণের কল্যাণে পরিচালিত আমাদের অনুদান তহবিলসমূহে অংশগ্রহণ করুন"
+              : "Contribute directly to our verified humanitarian and welfare funds"
+          }
+        />
+
+        <div className="mt-7 grid gap-6 md:grid-cols-3">
+          {items.map((fund, i) => {
             const title = pickField(lang, fund.titleEn, fund.titleBn);
-            const desc = pickField(lang, fund.descriptionEn, fund.descriptionBn);
-            const pct = progressPct(fund.raised, fund.target);
+            const desc = pickField(
+              lang,
+              fund.descriptionEn,
+              fund.descriptionBn,
+            );
+            const imgSrc = assetUrl(
+              fund.image ||
+                FALLBACK_FUND_IMAGES[i % FALLBACK_FUND_IMAGES.length],
+            );
+            const { containerStyle, titleStyle, bodyStyle, accentBgStyle } =
+              getCmsStyles(fund.style);
+
             return (
               <div
                 key={fund.id}
-                className="rounded-2xl border border-black/5 bg-white p-6 shadow-[var(--shadow-card)]"
+                className="group flex flex-col overflow-hidden rounded-2xl border border-black/5 bg-white p-4 shadow-[var(--shadow-card)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[var(--shadow-card-hover)]"
+                style={containerStyle}
               >
-                <h3 className="text-lg font-bold text-[var(--color-ink)]">{title}</h3>
-                {fund.image ? (
-                  <img src={fund.image} alt="" className="mt-3 h-36 w-full rounded-xl object-cover" />
-                ) : null}
-                {desc ? <p className="mt-3 text-sm text-[var(--color-ink-soft)]">{desc}</p> : null}
-                <div className="mt-5">
-                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--color-primary-lighter)]">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-[var(--color-primary)] to-[var(--color-gold-deep)]"
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                  <div className="mt-2 flex items-center justify-between text-xs font-semibold text-[var(--color-ink-soft)]">
-                    <span>
-                      Raised ৳{Number(fund.raised ?? 0).toLocaleString()}
-                    </span>
-                    <span>{pct}%</span>
-                  </div>
+                <div className="aspect-[16/10] overflow-hidden rounded-xl bg-[var(--color-mist)]">
+                  <img
+                    src={imgSrc}
+                    alt={title}
+                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
                 </div>
-                <div className="mt-4 flex items-center justify-between">
-                  <span className="text-xs text-[var(--color-ink-muted)]">
-                    Target ৳{Number(fund.target ?? 0).toLocaleString()}
-                  </span>
-                  <Link
-                    href="/donate"
-                    className="rounded-lg bg-[var(--color-primary)] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-[var(--color-primary-dark)]"
+
+                <div className="mt-4 flex flex-1 flex-col text-center">
+                  <h3
+                    className="text-lg font-bold text-[var(--color-ink)]"
+                    style={titleStyle}
                   >
-                    Donate
-                  </Link>
+                    {title}
+                  </h3>
+                  {desc ? (
+                    <p
+                      className="mt-2 line-clamp-3 text-sm leading-relaxed text-[var(--color-ink-soft)]"
+                      style={bodyStyle}
+                    >
+                      {desc}
+                    </p>
+                  ) : null}
+
+                  <div className="mt-auto pt-5">
+                    <Link
+                      href="/donate"
+                      className="flex w-full items-center justify-center rounded-lg bg-[#087f42] py-2.5 text-sm font-bold text-white transition-colors hover:bg-[#007a3e]"
+                      style={accentBgStyle}
+                    >
+                      {bn ? "দান করুন" : "Donate"}
+                    </Link>
+                  </div>
                 </div>
               </div>
             );
           })}
+        </div>
+
+        <div className="mt-7 flex justify-center">
+          <Button
+            href="/donate"
+            size="sm"
+            variant="primary"
+            className="rounded-lg bg-[#087f42] px-5 py-2.5 text-sm font-bold hover:bg-[#007a3e]"
+          >
+            <span>{bn ? "আরও দেখুন" : "See More"}</span>
+            <ChevronRight size={16} />
+          </Button>
         </div>
       </div>
     </section>

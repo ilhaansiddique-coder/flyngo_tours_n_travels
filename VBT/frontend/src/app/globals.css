@@ -1,10 +1,11 @@
-@import 'tailwindcss';
+@import "tailwindcss";
 
 @theme {
-  --font-sans: var(--font-public), var(--font-bengali), ui-sans-serif, system-ui;
+  --font-sans:
+    var(--font-public), var(--font-bengali), ui-sans-serif, system-ui;
 
   /* Brand palette extracted from the VBT/Volunteer Bangladesh Trust logo. */
-  --color-primary: #09904a;
+  --color-primary: #087f42;
   --color-primary-dark: #087a40;
   --color-primary-darker: #06562f;
   --color-primary-deep: #043c21;
@@ -36,95 +37,100 @@
   --color-canvas: #ffffff;
   --color-mist: #f4f6f8;
 
-  --shadow-card: 0 1px 2px rgba(28, 37, 46, 0.04), 0 12px 32px -12px rgba(28, 37, 46, 0.14);
-  --shadow-card-hover: 0 4px 12px -2px rgba(28, 37, 46, 0.1), 0 24px 48px -12px rgba(28, 37, 46, 0.22);
+  --shadow-card:
+    0 1px 2px rgba(28, 37, 46, 0.04), 0 12px 32px -12px rgba(28, 37, 46, 0.14);
+  --shadow-card-hover:
+    0 4px 12px -2px rgba(28, 37, 46, 0.1),
+    0 24px 48px -12px rgba(28, 37, 46, 0.22);
 }
 
-* {
-  box-sizing: border-box;
-}
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
 
-/* Keep the site's light design consistent regardless of OS/browser dark mode:
+  /* Keep the site's light design consistent regardless of OS/browser dark mode:
    native form controls, scrollbars and selection always render light. */
-:root {
-  color-scheme: light;
-}
+  :root {
+    color-scheme: light;
+  }
 
-::-webkit-scrollbar {
-  width: 12px;
-  height: 12px;
-}
-::-webkit-scrollbar-track {
-  background: var(--color-mist);
-}
-::-webkit-scrollbar-thumb {
-  background: var(--color-ink-faint);
-  border-radius: 6px;
-  border: 3px solid var(--color-mist);
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--color-ink-muted);
-}
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--color-mist);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-ink-faint);
+    border-radius: 6px;
+    border: 3px solid var(--color-mist);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--color-ink-muted);
+  }
 
-::selection {
-  background: var(--color-primary-light);
-  color: var(--color-primary-deep);
-}
+  ::selection {
+    background: var(--color-primary-light);
+    color: var(--color-primary-deep);
+  }
 
-html {
-  scroll-behavior: smooth;
-  -webkit-font-smoothing: antialiased;
-}
+  html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+  }
 
-body {
-  margin: 0;
-  color: var(--color-ink);
-  font-family: var(--font-sans);
-  background: #ffffff;
-  line-height: 1.55;
-  overflow-x: hidden;
-}
+  body {
+    margin: 0;
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    background: #ffffff;
+    line-height: 1.55;
+    overflow-x: hidden;
+  }
 
-input,
-select,
-textarea {
-  color: var(--color-ink);
-  background-color: #ffffff;
-}
+  input,
+  select,
+  textarea {
+    color: var(--color-ink);
+    background-color: #ffffff;
+  }
 
-input:-webkit-autofill,
-input:-webkit-autofill:hover,
-input:-webkit-autofill:focus {
-  -webkit-text-fill-color: var(--color-ink);
-  -webkit-box-shadow: 0 0 0 1000px #ffffff inset;
-  caret-color: var(--color-ink);
-  transition: background-color 9999s ease-in-out 0s;
-}
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus {
+    -webkit-text-fill-color: var(--color-ink);
+    -webkit-box-shadow: 0 0 0 1000px #ffffff inset;
+    caret-color: var(--color-ink);
+    transition: background-color 9999s ease-in-out 0s;
+  }
 
-a {
-  color: inherit;
-  text-decoration: none;
-}
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
 
-img {
-  max-width: 100%;
-  vertical-align: middle;
-}
+  img {
+    max-width: 100%;
+    vertical-align: middle;
+  }
 
-h1,
-h2,
-h3,
-h4 {
-  color: var(--color-ink);
-  line-height: 1.2;
-  margin: 0;
-}
+  h1,
+  h2,
+  h3,
+  h4 {
+    color: var(--color-ink);
+    line-height: 1.2;
+    margin: 0;
+  }
 
-button:not(:disabled),
-a[href],
-label[for],
-[role='button'] {
-  cursor: pointer;
+  button:not(:disabled),
+  a[href],
+  label[for],
+  [role="button"] {
+    cursor: pointer;
+  }
 }
 
 /* Thin branded progress bar for the top loader */
@@ -145,19 +151,44 @@ label[for],
   box-shadow: 0 0 8px var(--color-primary);
 }
 
-.container-site {
-  width: 100%;
-  max-width: 1320px;
-  margin-inline: auto;
-  padding-inline: 1.25rem;
-}
+@layer components {
+  .container-site {
+    width: 100%;
+    max-width: 1320px;
+    margin-inline: auto;
+    padding-inline: 1.25rem;
+  }
 
-.section-pad {
-  padding-block: 4.5rem;
-}
+  .section-pad {
+    padding-block: 3.25rem;
+  }
 
-.section-pad-sm {
-  padding-block: 2.5rem;
+  .section-pad-sm {
+    padding-block: 1.75rem;
+  }
+
+  .page-hero-section + .section-pad {
+    padding-top: 1.75rem;
+  }
+
+  .page-hero-section + .section-pad-sm {
+    padding-top: 1.25rem;
+  }
+
+  @media (max-width: 767px) {
+    .section-pad {
+      padding-block: 2rem;
+    }
+    .section-pad-sm {
+      padding-block: 1.25rem;
+    }
+    .page-hero-section + .section-pad {
+      padding-top: 1.25rem;
+    }
+    .page-hero-section + .section-pad-sm {
+      padding-top: 1rem;
+    }
+  }
 }
 
 .text-balance {
@@ -283,19 +314,38 @@ label[for],
   }
 }
 
-/* Mobile-specific section padding reduction */
-@media (max-width: 767px) {
-  .section-pad {
-    padding-block: 2.5rem;
-  }
-  .section-pad-sm {
-    padding-block: 1.5rem;
-  }
-}
-
-/* Hide footer on mobile — replaced by bottom nav */
+/* Smooth footer collapse on mobile — replaced by bottom nav */
 @media (max-width: 767px) {
   footer {
     display: none;
+  }
+}
+@layer base {
+  :focus-visible {
+    outline: 3px solid var(--color-primary-dark);
+    outline-offset: 3px;
+  }
+  summary {
+    cursor: pointer;
+  }
+  @media (max-width: 767px) {
+    input:not([type="checkbox"]):not([type="radio"]),
+    select,
+    textarea {
+      font-size: 1rem;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }

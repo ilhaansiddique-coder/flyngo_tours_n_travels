@@ -6,10 +6,10 @@
   "scripts": {
     "dev": "concurrently -n backend,frontend -c blue,green \"npm run dev:backend\" \"npm run dev:frontend\"",
     "dev:backend": "npm --prefix backend run start:dev",
-    "dev:frontend": "cross-env BACKEND_URL=http://localhost:4000 npm --prefix frontend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
     "build": "npm --prefix backend run build && npm --prefix frontend run build",
     "build:backend": "npm --prefix backend run build",
-    "build:frontend": "cross-env BACKEND_URL=http://localhost:4000 npm --prefix frontend run build",
+    "build:frontend": "npm --prefix frontend run build",
     "start": "concurrently -n backend,frontend -c blue,green \"npm --prefix backend run start:prod\" \"npm --prefix frontend run start\"",
     "db:migrate": "npm --prefix backend run db:migrate",
     "db:migrate:prod": "npm --prefix backend run db:migrate:prod",

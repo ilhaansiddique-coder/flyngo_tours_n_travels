@@ -1,5 +1,34 @@
 export type Lang = 'en' | 'bn';
 
+export interface PaymentAccountConfig {
+  id: string;
+  category: 'MOBILE_BANKING' | 'BANK_TRANSFER' | 'CASH';
+  provider: string;
+  accountTitle: string;
+  accountNumber: string;
+  accountType?: string;
+  branchName?: string;
+  routingNumber?: string;
+  transferRails?: string;
+  instructionsEn?: string;
+  instructionsBn?: string;
+  enabled: boolean;
+}
+
+export interface CmsTextStyle {
+  fontFamily?: string;
+  titleSize?: string;
+  bodySize?: string;
+  titleColor?: string;
+  bodyColor?: string;
+  accentColor?: string;
+  bgColor?: string;
+  primaryBtnBg?: string;
+  primaryBtnText?: string;
+  secondaryBtnBg?: string;
+  secondaryBtnText?: string;
+}
+
 export interface SiteSettings {
   name?: string;
   nameBn?: string;
@@ -38,6 +67,7 @@ export interface Hero {
   ctaSecondaryText: string;
   ctaSecondaryLink: string;
   backgroundImage: string;
+  style?: CmsTextStyle | null;
 }
 
 export interface AboutSection {
@@ -56,6 +86,7 @@ export interface AboutSection {
     descEn: string;
     descBn: string;
   }>;
+  style?: CmsTextStyle | null;
 }
 
 export interface Institution {
@@ -64,6 +95,63 @@ export interface Institution {
   website: string;
   description?: string | null;
   logo?: string | null;
+  style?: CmsTextStyle | null;
+}
+
+export interface EventTicketTier {
+  id: string;
+  nameEn: string;
+  nameBn?: string;
+  price: number;
+  capacity?: number | null;
+  descriptionEn?: string;
+  descriptionBn?: string;
+}
+
+export type EventFieldType =
+  | 'text'
+  | 'textarea'
+  | 'select'
+  | 'checkbox'
+  | 'checkboxes'
+  | 'date'
+  | 'waiver';
+
+export interface EventFormField {
+  id: string;
+  type: EventFieldType;
+  labelEn: string;
+  labelBn?: string;
+  placeholder?: string;
+  required?: boolean;
+  options?: string[];
+  tierIds?: string[];
+  condition?: {
+    fieldId: string;
+    operator?: 'equals' | 'not_equals';
+    value: string;
+  };
+}
+
+export interface EventFormSchema {
+  requirePhoto?: boolean;
+  requireBloodGroup?: boolean;
+  requireEmergency?: boolean;
+  requireAddress?: boolean;
+  requireOrganization?: boolean;
+  declarationEn?: string;
+  declarationBn?: string;
+  tributeEnabled?: boolean;
+  newsletterEnabled?: boolean;
+  newsletterLabelEn?: string;
+  fields: EventFormField[];
+}
+
+export interface EventFormTemplate {
+  id: string;
+  name: string;
+  description?: string | null;
+  schema: EventFormSchema;
 }
 
 export interface Activity {
@@ -78,7 +166,37 @@ export interface Activity {
   contentEn?: string | null;
   contentBn?: string | null;
   image?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  timezone?: string;
+  locationType?: string;
+  venueName?: string | null;
+  venueAddress?: string | null;
+  mapUrl?: string | null;
+  virtualLink?: string | null;
+  registrationEnabled?: boolean;
+  registrationDeadline?: string | null;
+  capacity?: number | null;
+  waitlistEnabled?: boolean;
+  ticketTiers?: EventTicketTier[] | null;
+  bkashNumber?: string | null;
+  formSchema?: EventFormSchema | null;
+  fundraisingEnabled?: boolean;
+  goalAmount?: string | number | null;
+  raisedAmount?: string | number | null;
+  allowDonationOnly?: boolean;
+  feeCoverageEnabled?: boolean;
+  feePercent?: number | null;
+  stats?: {
+    registeredCount: number;
+    waitlistedCount: number;
+    tierCounts: Record<string, number>;
+    confirmedDonationsTotal: number;
+    confirmedRegistrationsTotal: number;
+    totalRaised: number;
+  };
   featured: boolean;
+  style?: CmsTextStyle | null;
 }
 
 export interface Fund {
@@ -92,6 +210,7 @@ export interface Fund {
   image?: string | null;
   countdownEnabled: boolean;
   endAt?: string | null;
+  style?: CmsTextStyle | null;
 }
 
 export interface HomeVideo {
@@ -101,6 +220,7 @@ export interface HomeVideo {
   titleEn?: string | null;
   titleBn?: string | null;
   youtubeUrl?: string | null;
+  style?: CmsTextStyle | null;
 }
 
 export interface LandingSection {
@@ -117,6 +237,10 @@ export interface LandingSection {
   googleFormUrl?: string;
   googleFormResponseUrl?: string;
   fbzx?: string;
+  requirePayment?: boolean;
+  paymentOptions?: Array<{ value: string; labelEn: string; labelBn?: string }>;
+  declarationEn?: string;
+  declarationBn?: string;
 }
 
 export interface LandingPage {
@@ -140,6 +264,7 @@ export interface GalleryImage {
   titleBn?: string | null;
   category: string;
   image: string;
+  style?: CmsTextStyle | null;
 }
 
 export interface GalleryData {
@@ -159,6 +284,7 @@ export interface BlogPost {
   image?: string | null;
   author?: string | null;
   publishedAt: string;
+  style?: CmsTextStyle | null;
 }
 
 export interface Notice {
@@ -168,6 +294,7 @@ export interface Notice {
   contentEn?: string | null;
   contentBn?: string | null;
   publishedAt: string;
+  style?: CmsTextStyle | null;
 }
 
 export interface Faq {
@@ -176,6 +303,7 @@ export interface Faq {
   questionBn?: string | null;
   answerEn: string;
   answerBn?: string | null;
+  style?: CmsTextStyle | null;
 }
 
 export interface Product {
@@ -186,6 +314,7 @@ export interface Product {
   descriptionEn?: string | null;
   descriptionBn?: string | null;
   price?: string | null;
+  style?: CmsTextStyle | null;
 }
 
 export interface ConnectSection {

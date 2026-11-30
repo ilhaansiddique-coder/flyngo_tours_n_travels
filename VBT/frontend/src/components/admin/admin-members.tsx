@@ -3,23 +3,45 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  CreditCard,
   Download,
   Eye,
   FileSpreadsheet,
   FileText,
+  IdCard,
   Loader2,
+  Pencil,
   Printer,
   Plus,
   QrCode,
   Search,
+  ShieldCheck,
   Trash2,
   UserCheck,
   X,
   XCircle,
 } from 'lucide-react';
+import { MemberIdCardModal } from '@/components/member-id-card';
 import { QrCodeBox } from '@/components/qr-code-box';
 import { adminFetch } from '@/lib/admin-api';
+import { getMemberValidity, getPaymentBadge } from '@/lib/member-validity';
 import { cn } from '@/lib/utils';
+
+interface MemberPaymentRow {
+  id: string;
+  type: string;
+  periodLabel?: string | null;
+  amount: string | number;
+  paymentCategory?: string | null;
+  paymentChannel?: string | null;
+  trxId?: string | null;
+  receipt?: string | null;
+  verificationStatus: string;
+  verificationNote?: string | null;
+  verifiedAt?: string | null;
+  verifiedByEmail?: string | null;
+  createdAt: string;
+}
 
 interface MemberRow {
   id: string;
@@ -28,11 +50,20 @@ interface MemberRow {
   categoryLabelEn: string | null;
   categoryLabelBn: string | null;
   fee: string | null;
+  billingCycle?: string | null;
   fullName: string;
   email: string;
   mobile: string;
   gender: string | null;
   bloodGroup: string | null;
+  paymentCategory?: string | null;
+  paymentChannel?: string | null;
+  trxId?: string | null;
+  verificationStatus?: string | null;
+  verificationNote?: string | null;
+  verifiedAt?: string | null;
+  lastPaidAt?: string | null;
+  validUntil?: string | null;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   createdAt: string;
 }
@@ -41,20 +72,28 @@ interface MemberDetail extends MemberRow {
   fatherName?: string | null;
   motherName?: string | null;
   nidNo?: string | null;
+  birthDate?: string | null;
   dob?: string | null;
   presentAddress?: string | null;
   permanentAddress?: string | null;
   education?: string | null;
   profession?: string | null;
   institution?: string | null;
+  emergencyContact?: string | null;
+  emergencyMobile?: string | null;
   emergencyContactName?: string | null;
   emergencyContactNumber?: string | null;
   fbLink?: string | null;
   volunteerExperience?: string | null;
   photo?: string | null;
+  accountPaidTo?: string | null;
+  senderAccount?: string | null;
+  receipt?: string | null;
+  verifiedByEmail?: string | null;
   adminNote?: string | null;
   approvedAt?: string | null;
   user?: { id: string; email: string; name: string } | null;
+  payments?: MemberPaymentRow[];
 }
 
 interface ListResponse {
@@ -143,6 +182,7 @@ function paymentTypeLabel(v: string | null): string {
 export function AdminMembers() {
   const [source, setSource] = useState<Source>('membership');
   const [status, setStatus] = useState('');
+  const [validityFilter, setValidityFilter] = useState('');
   const [regTag, setRegTag] = useState('');
   const [regTags, setRegTags] = useState<Record<string, number>>({});
   const [search, setSearch] = useState('');
@@ -157,6 +197,34 @@ export function AdminMembers() {
   const [checkInMsg, setCheckInMsg] = useState('');
   const [creating, setCreating] = useState(false);
   const [savingNew, setSavingNew] = useState(false);
+  const [cardMember, setCardMember] = useState<MemberDetail | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editForm, setEditForm] = useState({
+    category: 'general',
+    fullName: '',
+    mobile: '',
+    email: '',
+    status: 'APPROVED',
+    fee: '',
+    billingCycle: 'ANNUAL',
+    validUntil: '',
+    profession: '',
+    bloodGroup: '',
+    presentAddress: '',
+    adminNote: '',
+  });
+  const [showRecordPay, setShowRecordPay] = useState(false);
+  const [savingPay, setSavingPay] = useState(false);
+  const [recordPayForm, setRecordPayForm] = useState({
+    type: 'RENEWAL',
+    amount: '',
+    paymentCategory: 'MOBILE_BANKING',
+    paymentChannel: 'bKash',
+    trxId: '',
+    note: '',
+    autoAuthorize: true,
+  });
   const [newMember, setNewMember] = useState({
     category: 'general',
     fullName: '',
@@ -174,6 +242,7 @@ export function AdminMembers() {
     const params = new URLSearchParams();
     if (source === 'membership') {
       if (status) params.set('status', status);
+      if (validityFilter) params.set('validity', validityFilter);
       if (search) params.set('search', search);
       adminFetch<ListResponse>(`/admin/members?${params.toString()}`)
         .then(setList)
@@ -193,7 +262,7 @@ export function AdminMembers() {
         .catch((e) => setError((e as Error).message))
         .finally(() => setLoading(false));
     }
-  }, [source, status, regTag, search]);
+  }, [source, status, validityFilter, regTag, search]);
 
   useEffect(() => {
     load();
@@ -312,7 +381,21 @@ export function AdminMembers() {
     if (source === 'membership') {
       return {
         name: `vbt-members-${stamp}`,
-        headers: ['Ref', 'Name', 'Email', 'Mobile', 'Category', 'Fee (BDT)', 'Gender', 'Blood Group', 'Status', 'Applied'],
+        headers: [
+          'Ref',
+          'Name',
+          'Email',
+          'Mobile',
+          'Category',
+          'Fee (BDT)',
+          'Payment Status',
+          'Channel',
+          'TrxID',
+          'Last Paid',
+          'Valid Until',
+          'Status',
+          'Applied',
+        ],
         rows: list.items.map((m) => [
           m.memberId,
           m.fullName,
@@ -320,8 +403,11 @@ export function AdminMembers() {
           m.mobile,
           categoryLabel(m),
           m.fee ?? '',
-          m.gender ?? '',
-          m.bloodGroup ?? '',
+          m.verificationStatus ?? 'NOT_REQUIRED',
+          m.paymentChannel ?? '',
+          m.trxId ?? '',
+          m.lastPaidAt ? new Date(m.lastPaidAt).toLocaleDateString() : '',
+          m.billingCycle === 'LIFETIME' ? 'Lifetime' : m.validUntil ? new Date(m.validUntil).toLocaleDateString() : '',
           m.status,
           new Date(m.createdAt).toLocaleString(),
         ]),
@@ -430,6 +516,114 @@ export function AdminMembers() {
     }
   };
 
+  const refreshMemberDetail = async (id: string) => {
+    const fresh = await adminFetch<MemberDetail>(`/admin/members/${id}`);
+    setDetail(fresh);
+  };
+
+  const verifyMemberPayment = async (memberId: string, action: 'AUTHORIZE' | 'REJECT') => {
+    setBusyId(memberId);
+    setError('');
+    try {
+      await adminFetch(`/admin/payments/member/${memberId}/verify`, {
+        method: 'PUT',
+        body: JSON.stringify({ action }),
+      });
+      await refreshMemberDetail(memberId);
+      load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const recordManualPayment = async () => {
+    if (!detail) return;
+    setSavingPay(true);
+    setError('');
+    try {
+      await adminFetch(`/admin/members/${detail.id}/payments`, {
+        method: 'POST',
+        body: JSON.stringify({
+          type: recordPayForm.type,
+          amount: recordPayForm.amount ? Number(recordPayForm.amount) : undefined,
+          paymentCategory: recordPayForm.paymentCategory,
+          paymentChannel: recordPayForm.paymentChannel,
+          trxId: recordPayForm.trxId.trim() || undefined,
+          note: recordPayForm.note.trim() || undefined,
+          autoAuthorize: recordPayForm.autoAuthorize,
+        }),
+      });
+      setShowRecordPay(false);
+      setRecordPayForm({
+        type: 'RENEWAL',
+        amount: '',
+        paymentCategory: 'MOBILE_BANKING',
+        paymentChannel: 'bKash',
+        trxId: '',
+        note: '',
+        autoAuthorize: true,
+      });
+      await refreshMemberDetail(detail.id);
+      load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSavingPay(false);
+    }
+  };
+
+  const openEditMember = (m: MemberDetail) => {
+    setEditForm({
+      category: m.category,
+      fullName: m.fullName,
+      mobile: m.mobile,
+      email: m.email,
+      status: m.status,
+      fee: m.fee != null ? String(m.fee) : '',
+      billingCycle: m.billingCycle || (m.category === 'lifetime' ? 'LIFETIME' : 'ANNUAL'),
+      validUntil: m.validUntil ? new Date(m.validUntil).toISOString().slice(0, 10) : '',
+      profession: m.profession || '',
+      bloodGroup: m.bloodGroup || '',
+      presentAddress: m.presentAddress || '',
+      adminNote: m.adminNote || '',
+    });
+    setEditing(true);
+  };
+
+  const saveEditMember = async () => {
+    if (!detail) return;
+    setSavingEdit(true);
+    setError('');
+    try {
+      await adminFetch(`/admin/members/${detail.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          category: editForm.category,
+          fullName: editForm.fullName,
+          mobile: editForm.mobile,
+          email: editForm.email,
+          status: editForm.status,
+          fee: editForm.fee !== '' ? Number(editForm.fee) : undefined,
+          billingCycle: editForm.billingCycle,
+          validUntil: editForm.billingCycle === 'LIFETIME' ? null : editForm.validUntil || null,
+          profession: editForm.profession || undefined,
+          bloodGroup: editForm.bloodGroup || undefined,
+          presentAddress: editForm.presentAddress || undefined,
+          adminNote: editForm.adminNote || undefined,
+        }),
+      });
+      setEditing(false);
+      await refreshMemberDetail(detail.id);
+      load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -470,19 +664,34 @@ export function AdminMembers() {
           ))}
         </div>
         {source === 'membership' ? (
-          <div className="flex flex-wrap gap-1 rounded-xl bg-white p-1 shadow-[var(--shadow-card)]">
-            {FILTERS.map((f) => (
-              <button
-                key={f.key}
-                onClick={() => setStatus(f.key)}
-                className={cn(
-                  'rounded-lg px-4 py-2 text-sm font-semibold transition-colors',
-                  status === f.key ? 'bg-[var(--color-primary)] text-white' : 'text-[var(--color-ink-soft)]',
-                )}
-              >
-                {f.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap gap-1 rounded-xl bg-white p-1 shadow-[var(--shadow-card)]">
+              {FILTERS.map((f) => (
+                <button
+                  key={f.key}
+                  onClick={() => setStatus(f.key)}
+                  className={cn(
+                    'rounded-lg px-4 py-2 text-sm font-semibold transition-colors',
+                    status === f.key ? 'bg-[var(--color-primary)] text-white' : 'text-[var(--color-ink-soft)]',
+                  )}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            <select
+              value={validityFilter}
+              onChange={(e) => setValidityFilter(e.target.value)}
+              aria-label="Filter members by payment and validity"
+              className="rounded-xl border border-black/10 bg-white px-3.5 py-2.5 text-sm font-semibold text-[var(--color-ink-soft)] shadow-[var(--shadow-card)] outline-none focus:ring-2 focus:ring-[var(--color-primary-light)]"
+            >
+              <option value="">All Payments &amp; Validity</option>
+              <option value="PENDING_VERIFY">Pending Verification</option>
+              <option value="UNPAID">Fee Unpaid</option>
+              <option value="ACTIVE">Active / Valid</option>
+              <option value="EXPIRING">Expiring Soon (&le;30d)</option>
+              <option value="EXPIRED">Expired</option>
+            </select>
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-2">
@@ -573,21 +782,40 @@ export function AdminMembers() {
                   <th className="px-4 py-3">Name</th>
                   <th className="px-4 py-3">Category</th>
                   <th className="px-4 py-3">Contact</th>
+                  <th className="px-4 py-3">Payment</th>
+                  <th className="px-4 py-3">Validity</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Applied</th>
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {list.items.map((m) => (
+                {list.items.map((m) => {
+                  const payBadge = getPaymentBadge(m.verificationStatus);
+                  const validity = getMemberValidity(m);
+                  return (
                   <tr key={m.id} className="border-b border-black/5 last:border-0 hover:bg-[var(--color-mist)]/60">
                     <td className="px-4 py-3 font-mono text-xs font-bold text-[var(--color-royal)]">{m.memberId}</td>
                     <td className="px-4 py-3">
                       <p className="font-semibold">{m.fullName}</p>
                       <p className="text-xs text-[var(--color-ink-muted)]">{m.email}</p>
                     </td>
-                    <td className="px-4 py-3">{categoryLabel(m)}</td>
+                    <td className="px-4 py-3">
+                      <p>{categoryLabel(m)}</p>
+                      {m.fee ? <p className="text-xs text-[var(--color-ink-muted)]">৳{Number(m.fee).toLocaleString()}</p> : null}
+                    </td>
                     <td className="px-4 py-3 text-[var(--color-ink-soft)]">{m.mobile || '—'}</td>
+                    <td className="px-4 py-3">
+                      <span className={cn('inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold', payBadge.cls)}>
+                        {payBadge.labelEn}
+                      </span>
+                      {m.trxId ? <p className="mt-0.5 font-mono text-[11px] text-[var(--color-ink-muted)]">{m.trxId}</p> : null}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={cn('inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold', validity.badgeCls)}>
+                        {validity.labelEn}
+                      </span>
+                    </td>
                     <td className="px-4 py-3">
                       <span
                         className={cn(
@@ -606,9 +834,10 @@ export function AdminMembers() {
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1.5">
                         <button
-                          onClick={() =>
-                            adminFetch<MemberDetail>(`/admin/members/${m.id}`).then(setDetail).catch((e) => setError((e as Error).message))
-                          }
+                          onClick={() => {
+                            setShowRecordPay(false);
+                            adminFetch<MemberDetail>(`/admin/members/${m.id}`).then(setDetail).catch((e) => setError((e as Error).message));
+                          }}
                           className="rounded-lg bg-[var(--color-mist)] p-2 text-[var(--color-ink-soft)] hover:text-[var(--color-royal)]"
                           title="View"
                         >
@@ -645,10 +874,11 @@ export function AdminMembers() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
                 {list.items.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-12 text-center text-sm text-[var(--color-ink-muted)]">
+                    <td colSpan={9} className="px-4 py-12 text-center text-sm text-[var(--color-ink-muted)]">
                       No members match the current filter.
                     </td>
                   </tr>
@@ -827,9 +1057,10 @@ export function AdminMembers() {
 
             <div className="mt-5 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
               <DetailRow label="Category" value={`${categoryLabel(detail)}${detail.fee ? ` • ৳${Number(detail.fee).toLocaleString()}` : ''}`} />
+              <DetailRow label="Validity" value={getMemberValidity(detail).labelEn} />
               <DetailRow label="Email" value={detail.email} />
               <DetailRow label="Mobile" value={detail.mobile} />
-              <DetailRow label="Date of birth" value={detail.dob ? new Date(detail.dob).toLocaleDateString() : '—'} />
+              <DetailRow label="Date of birth" value={(detail.birthDate || detail.dob) ? new Date(detail.birthDate || detail.dob || '').toLocaleDateString() : '—'} />
               <DetailRow label="Gender" value={detail.gender || '—'} />
               <DetailRow label="Blood group" value={detail.bloodGroup || '—'} />
               <DetailRow label="Father's name" value={detail.fatherName || '—'} />
@@ -840,12 +1071,204 @@ export function AdminMembers() {
               <DetailRow label="Education" value={detail.education || '—'} />
               <DetailRow label="Present address" value={detail.presentAddress || '—'} />
               <DetailRow label="Permanent address" value={detail.permanentAddress || '—'} />
-              <DetailRow label="Emergency contact" value={`${detail.emergencyContactName || ''} ${detail.emergencyContactNumber ? `(${detail.emergencyContactNumber})` : ''}`.trim() || '—'} />
+              <DetailRow
+                label="Emergency contact"
+                value={
+                  `${detail.emergencyContact || detail.emergencyContactName || ''} ${
+                    detail.emergencyMobile || detail.emergencyContactNumber
+                      ? `(${detail.emergencyMobile || detail.emergencyContactNumber})`
+                      : ''
+                  }`.trim() || '—'
+                }
+              />
               <DetailRow label="Facebook" value={detail.fbLink || '—'} />
               <DetailRow label="Volunteer experience" value={detail.volunteerExperience || '—'} />
               <DetailRow label="Linked account" value={detail.user ? `${detail.user.name} <${detail.user.email}>` : 'None'} />
               <DetailRow label="Admin note" value={detail.adminNote || '—'} />
+              <DetailRow label="Last paid" value={detail.lastPaidAt ? new Date(detail.lastPaidAt).toLocaleString() : 'Not paid yet'} />
               <DetailRow label="Applied" value={new Date(detail.createdAt).toLocaleString()} />
+            </div>
+
+            {/* Fee Payment & Verification Section */}
+            <div className="mt-6 rounded-2xl border border-black/10 bg-[var(--color-mist)]/60 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CreditCard size={16} className="text-[var(--color-royal)]" />
+                  <h3 className="text-sm font-bold text-[var(--color-ink)]">Membership Fee &amp; Verification</h3>
+                  <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-bold', getPaymentBadge(detail.verificationStatus).cls)}>
+                    {getPaymentBadge(detail.verificationStatus).labelEn}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRecordPayForm((p) => ({
+                      ...p,
+                      type: detail.lastPaidAt ? 'RENEWAL' : 'INITIAL',
+                      amount: detail.fee ? String(detail.fee) : '',
+                    }));
+                    setShowRecordPay((v) => !v);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-[var(--color-royal)] shadow-sm hover:bg-[var(--color-royal)] hover:text-white"
+                >
+                  <Plus size={13} /> {showRecordPay ? 'Cancel' : 'Record / Renew Fee'}
+                </button>
+              </div>
+
+              <div className="mt-3 grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
+                <DetailRow label="Channel" value={detail.paymentChannel || '—'} />
+                <DetailRow label="Paid To" value={detail.accountPaidTo || '—'} />
+                <DetailRow label="Sender Account" value={detail.senderAccount || '—'} />
+                <DetailRow label="TrxID / Bank Ref" value={detail.trxId || '—'} />
+                {detail.verificationNote ? <DetailRow label="Verification Note" value={detail.verificationNote} /> : null}
+                {detail.verifiedByEmail ? (
+                  <DetailRow
+                    label="Verified By"
+                    value={`${detail.verifiedByEmail}${detail.verifiedAt ? ` (${new Date(detail.verifiedAt).toLocaleDateString()})` : ''}`}
+                  />
+                ) : null}
+              </div>
+
+              {detail.receipt ? (
+                <div className="mt-3">
+                  <p className="text-xs font-bold uppercase tracking-wide text-[var(--color-ink-muted)]">Payment Receipt</p>
+                  {detail.receipt.startsWith('data:image') ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={detail.receipt} alt="Payment receipt" className="mt-1.5 max-h-48 rounded-xl border border-black/10 object-contain" />
+                  ) : (
+                    <a
+                      href={detail.receipt}
+                      download={`receipt-${detail.memberId}.pdf`}
+                      className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-[var(--color-royal)]"
+                    >
+                      <Download size={13} /> Download Receipt PDF
+                    </a>
+                  )}
+                </div>
+              ) : null}
+
+              {(detail.verificationStatus === 'PENDING_VERIFICATION' || (detail.trxId && detail.verificationStatus !== 'AUTHORIZED')) ? (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={busyId === detail.id}
+                    onClick={() => verifyMemberPayment(detail.id, 'AUTHORIZE')}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-primary)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--color-primary-dark)] disabled:opacity-60"
+                  >
+                    <ShieldCheck size={14} /> Verify &amp; Authorize Payment
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyId === detail.id}
+                    onClick={() => verifyMemberPayment(detail.id, 'REJECT')}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--color-crimson)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--color-crimson-dark)] disabled:opacity-60"
+                  >
+                    <XCircle size={14} /> Reject Payment
+                  </button>
+                </div>
+              ) : null}
+
+              {showRecordPay ? (
+                <div className="mt-4 grid gap-3 rounded-xl border border-black/10 bg-white p-3.5 text-xs sm:grid-cols-2">
+                  <label className="font-semibold">
+                    Payment Type
+                    <select
+                      value={recordPayForm.type}
+                      onChange={(e) => setRecordPayForm((p) => ({ ...p, type: e.target.value }))}
+                      className="mt-1 w-full rounded-lg border border-black/10 px-2.5 py-2 text-xs font-normal"
+                    >
+                      <option value="INITIAL">Initial Membership Fee</option>
+                      <option value="RENEWAL">Annual Renewal</option>
+                    </select>
+                  </label>
+                  <label className="font-semibold">
+                    Amount (BDT)
+                    <input
+                      type="number"
+                      value={recordPayForm.amount}
+                      onChange={(e) => setRecordPayForm((p) => ({ ...p, amount: e.target.value }))}
+                      className="mt-1 w-full rounded-lg border border-black/10 px-2.5 py-2 text-xs font-normal"
+                    />
+                  </label>
+                  <label className="font-semibold">
+                    Channel
+                    <select
+                      value={recordPayForm.paymentChannel}
+                      onChange={(e) => {
+                        const ch = e.target.value;
+                        const cat = ch === 'Cash / Office' ? 'CASH' : ch === 'Bank Transfer' ? 'BANK_TRANSFER' : 'MOBILE_BANKING';
+                        setRecordPayForm((p) => ({ ...p, paymentChannel: ch, paymentCategory: cat }));
+                      }}
+                      className="mt-1 w-full rounded-lg border border-black/10 px-2.5 py-2 text-xs font-normal"
+                    >
+                      <option value="bKash">bKash</option>
+                      <option value="Nagad">Nagad</option>
+                      <option value="Rocket (DBBL)">Rocket (DBBL)</option>
+                      <option value="Upay">Upay</option>
+                      <option value="Bank Transfer">Bank Transfer (NPSB/BEFTN/RTGS)</option>
+                      <option value="Cash / Office">Cash / Office Receipt</option>
+                    </select>
+                  </label>
+                  <label className="font-semibold">
+                    TrxID / Receipt No.
+                    <input
+                      value={recordPayForm.trxId}
+                      onChange={(e) => setRecordPayForm((p) => ({ ...p, trxId: e.target.value }))}
+                      placeholder="Optional for Cash"
+                      className="mt-1 w-full rounded-lg border border-black/10 px-2.5 py-2 text-xs font-normal"
+                    />
+                  </label>
+                  <label className="font-semibold sm:col-span-2">
+                    Note (optional)
+                    <input
+                      value={recordPayForm.note}
+                      onChange={(e) => setRecordPayForm((p) => ({ ...p, note: e.target.value }))}
+                      className="mt-1 w-full rounded-lg border border-black/10 px-2.5 py-2 text-xs font-normal"
+                    />
+                  </label>
+                  <label className="flex items-center gap-2 font-semibold sm:col-span-2">
+                    <input
+                      type="checkbox"
+                      checked={recordPayForm.autoAuthorize}
+                      onChange={(e) => setRecordPayForm((p) => ({ ...p, autoAuthorize: e.target.checked }))}
+                      className="h-4 w-4 accent-[var(--color-primary)]"
+                    />
+                    Authorize immediately &amp; extend validity (+1 year / Lifetime)
+                  </label>
+                  <div className="flex justify-end gap-2 sm:col-span-2">
+                    <button
+                      type="button"
+                      disabled={savingPay}
+                      onClick={recordManualPayment}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-primary)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--color-primary-dark)] disabled:opacity-60"
+                    >
+                      {savingPay ? <Loader2 size={13} className="animate-spin" /> : null} Save Payment
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              {detail.payments && detail.payments.length > 0 ? (
+                <div className="mt-4 space-y-1.5 border-t border-black/10 pt-3">
+                  <p className="text-xs font-bold uppercase tracking-wide text-[var(--color-ink-muted)]">Payment Ledger</p>
+                  {detail.payments.map((p) => {
+                    const pb = getPaymentBadge(p.verificationStatus);
+                    return (
+                      <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-xs">
+                        <div>
+                          <span className="font-semibold">
+                            {p.type} {p.periodLabel ? `(${p.periodLabel})` : ''} • ৳{Number(p.amount).toLocaleString()}
+                          </span>
+                          <span className="ml-2 text-[var(--color-ink-muted)]">
+                            {p.paymentChannel || 'Manual'}{p.trxId ? ` • ${p.trxId}` : ''} • {new Date(p.createdAt).toLocaleDateString()}
+                          </span>
+                        </div>
+                        <span className={cn('rounded-full px-2 py-0.5 font-bold', pb.cls)}>{pb.labelEn}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
             </div>
 
             {photoHref ? (
@@ -857,6 +1280,22 @@ export function AdminMembers() {
             ) : null}
 
             <div className="mt-6 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => openEditMember(detail)}
+                className="inline-flex items-center gap-2 rounded-xl border border-black/10 bg-white px-4 py-2.5 text-sm font-bold text-[var(--color-ink-soft)] hover:text-[var(--color-royal)]"
+              >
+                <Pencil size={15} /> Edit
+              </button>
+              {detail.status === 'APPROVED' ? (
+                <button
+                  type="button"
+                  onClick={() => setCardMember(detail)}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[var(--color-royal)] px-4 py-2.5 text-sm font-bold text-white hover:bg-[var(--color-royal-dark)]"
+                >
+                  <IdCard size={16} /> ID Card
+                </button>
+              ) : null}
               {detail.status === 'PENDING' ? (
                 <>
                   <button
@@ -1161,6 +1600,167 @@ export function AdminMembers() {
             </div>
           </div>
         </div>
+      ) : null}
+
+      {editing && detail ? (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-sm">
+          <div className="mt-6 w-full max-w-2xl rounded-2xl bg-white p-6 shadow-2xl sm:p-8">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-bold">Edit Member — {detail.memberId}</h2>
+              <button
+                onClick={() => setEditing(false)}
+                className="rounded-lg bg-[var(--color-mist)] p-2 text-[var(--color-ink-soft)]"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="mt-5 grid gap-3.5 sm:grid-cols-2">
+              <label className="block text-sm font-semibold">
+                Category
+                <select
+                  value={editForm.category}
+                  onChange={(e) => {
+                    const cat = e.target.value;
+                    setEditForm((f) => ({
+                      ...f,
+                      category: cat,
+                      billingCycle: cat === 'lifetime' ? 'LIFETIME' : 'ANNUAL',
+                    }));
+                  }}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal"
+                >
+                  <option value="general">General Member</option>
+                  <option value="donor">Donor Member</option>
+                  <option value="lifetime">Lifetime Member</option>
+                  <option value="volunteer">Volunteer</option>
+                </select>
+              </label>
+              <label className="block text-sm font-semibold">
+                Approval Status
+                <select
+                  value={editForm.status}
+                  onChange={(e) => setEditForm((f) => ({ ...f, status: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal"
+                >
+                  <option value="APPROVED">APPROVED</option>
+                  <option value="PENDING">PENDING</option>
+                  <option value="REJECTED">REJECTED</option>
+                </select>
+              </label>
+              <label className="block text-sm font-semibold">
+                Full Name
+                <input
+                  value={editForm.fullName}
+                  onChange={(e) => setEditForm((f) => ({ ...f, fullName: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal"
+                />
+              </label>
+              <label className="block text-sm font-semibold">
+                Mobile
+                <input
+                  value={editForm.mobile}
+                  onChange={(e) => setEditForm((f) => ({ ...f, mobile: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal"
+                />
+              </label>
+              <label className="block text-sm font-semibold">
+                Email
+                <input
+                  type="email"
+                  value={editForm.email}
+                  onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal"
+                />
+              </label>
+              <label className="block text-sm font-semibold">
+                Fee (BDT)
+                <input
+                  type="number"
+                  value={editForm.fee}
+                  onChange={(e) => setEditForm((f) => ({ ...f, fee: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal"
+                />
+              </label>
+              <label className="block text-sm font-semibold">
+                Billing Cycle
+                <select
+                  value={editForm.billingCycle}
+                  onChange={(e) => setEditForm((f) => ({ ...f, billingCycle: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal"
+                >
+                  <option value="ANNUAL">Annual</option>
+                  <option value="LIFETIME">Lifetime</option>
+                </select>
+              </label>
+              <label className="block text-sm font-semibold">
+                Valid Until (Annual)
+                <input
+                  type="date"
+                  disabled={editForm.billingCycle === 'LIFETIME'}
+                  value={editForm.validUntil}
+                  onChange={(e) => setEditForm((f) => ({ ...f, validUntil: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal disabled:bg-black/5"
+                />
+              </label>
+              <label className="block text-sm font-semibold">
+                Profession
+                <input
+                  value={editForm.profession}
+                  onChange={(e) => setEditForm((f) => ({ ...f, profession: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal"
+                />
+              </label>
+              <label className="block text-sm font-semibold">
+                Blood Group
+                <select
+                  value={editForm.bloodGroup}
+                  onChange={(e) => setEditForm((f) => ({ ...f, bloodGroup: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal"
+                >
+                  <option value="">—</option>
+                  {['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((bg) => (
+                    <option key={bg} value={bg}>{bg}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-sm font-semibold sm:col-span-2">
+                Present Address
+                <input
+                  value={editForm.presentAddress}
+                  onChange={(e) => setEditForm((f) => ({ ...f, presentAddress: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal"
+                />
+              </label>
+              <label className="block text-sm font-semibold sm:col-span-2">
+                Admin Note
+                <input
+                  value={editForm.adminNote}
+                  onChange={(e) => setEditForm((f) => ({ ...f, adminNote: e.target.value }))}
+                  className="mt-1.5 w-full rounded-xl border border-black/10 px-3 py-2.5 text-sm font-normal"
+                />
+              </label>
+            </div>
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                onClick={() => setEditing(false)}
+                className="rounded-xl border border-black/10 px-5 py-2.5 text-sm font-semibold text-[var(--color-ink-soft)]"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={saveEditMember}
+                disabled={savingEdit || !editForm.fullName || !editForm.mobile || !editForm.email}
+                className="inline-flex items-center gap-2 rounded-xl bg-[var(--color-primary)] px-5 py-2.5 text-sm font-bold text-white hover:bg-[var(--color-primary-dark)] disabled:opacity-60"
+              >
+                {savingEdit ? <Loader2 size={15} className="animate-spin" /> : null} Save Changes
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {cardMember ? (
+        <MemberIdCardModal member={cardMember} onClose={() => setCardMember(null)} />
       ) : null}
     </div>
   );

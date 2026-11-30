@@ -103,7 +103,14 @@ available in this shell:
 2. Deploy this stack (`docker-compose.yml`) or two apps (backend + frontend images).
 3. Backend env: `DATABASE_URL=<Coolify internal Postgres URL>`, `JWT_ACCESS_SECRET`, `FRONTEND_URL=https://flyngo.world`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`.
 4. Frontend env: `BACKEND_URL=http://backend:4000` (internal), `NEXT_PUBLIC_SITE_URL=https://flyngo.world`, `NEXT_PUBLIC_VBT_BASE_PATH=/VBT`, `NEXT_PUBLIC_VBT_USE_BASEPATH=true`.
-5. Proxy `https://flyngo.world/VBT` → frontend `:3000` **keeping** the `/VBT` prefix.
+5. Proxy **both** `https://flyngo.world/VBT` and `https://www.flyngo.world/VBT`
+   → the VBT frontend `:3000`, **keeping** the `/VBT` prefix. The main domain
+   redirects to `www`, so omitting the `www` hostname sends VBT requests to the
+   FlynGo frontend and produces its 404 page. `VBT/docker-compose.yml` includes
+   both hostname rules for HTTP/HTTPS with priority 100, limited to `/VBT` and
+   `/VBT/…`; other FlynGo paths are unaffected. Redeploy the VBT stack after
+   changing these labels. For separately deployed Coolify applications, configure
+   both hostname/path combinations on the VBT frontend resource instead.
 6. Migration + seed run automatically on backend start (`docker-entrypoint.sh`):
    `prisma migrate deploy` → `node prisma/seed.js` → `node dist/main`. The migration
    has already been applied to this project's dev DB; the Coolify DB will get it on

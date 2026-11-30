@@ -38,24 +38,24 @@ export default async function MembershipPage() {
                 <li className="flex gap-2">
                   <span className="text-[var(--color-primary)]">•</span>
                   {bn
-                    ? "আগে আবেদন করে অনুমোদনের অপেক্ষা করুন। তারপর সদস্যপদের অনুদান দিয়ে ফি প্রদান ও পেমেন্ট প্রমাণ জমা দিন।"
-                    : "Apply first and wait for approval. Then pay via Membership Donation and submit payment proof."}
+                    ? "আপনি আবেদনের সময় অথবা অনুমোদনের পর আপনার VBT রেফারেন্স / অ্যাকাউন্ট পোর্টাল থেকে ফি পরিশোধ ও নবায়ন করতে পারবেন।"
+                    : "Pay your fee during application or later via the Status Tracker or Member Portal using your VBT reference."}
                 </li>
                 <li className="flex gap-2">
                   <span className="text-[var(--color-primary)]">•</span>
                   {bn
-                    ? "অনুমোদনের পর আপনি অফিসিয়াল সদস্য কার্ড ও আইডি নম্বর পাবেন।"
-                    : "Once approved you receive an official member ID and certificate."}
+                    ? "অনুমোদনের পর আপনি অ্যাকাউন্ট পোর্টাল থেকে অফিসিয়াল সদস্য আইডি কার্ড দেখতে ও প্রিন্ট করতে পারবেন।"
+                    : "Once approved, view and print your official Member ID Card from your Account Portal."}
                 </li>
                 <li className="flex gap-2">
                   <span className="text-[var(--color-primary)]">•</span>
                   <Link
-                    href="/donate?fund=membership"
+                    href="/account"
                     className="font-semibold text-[var(--color-royal)] underline"
                   >
                     {bn
-                      ? "সদস্য ফি বাবদ দান করুন →"
-                      : "Pay your membership via donation →"}
+                      ? "সদস্য পোর্টাল খুলুন (ফি ও আইডি কার্ড) →"
+                      : "Open Member Portal (Pay Fee & ID Card) →"}
                   </Link>
                 </li>
               </ul>

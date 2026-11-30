@@ -371,11 +371,18 @@ export class MembersService {
     const member = await this.prisma.member.findFirst({
       where: { OR: [{ memberId: { equals: clean, mode: 'insensitive' } }, { id: clean }] },
       select: {
+        id: true,
         memberId: true,
         category: true,
         categoryLabelEn: true,
         categoryLabelBn: true,
+        fee: true,
+        billingCycle: true,
         status: true,
+        verificationStatus: true,
+        lastPaidAt: true,
+        validUntil: true,
+        adminNote: true,
         createdAt: true,
       },
     });

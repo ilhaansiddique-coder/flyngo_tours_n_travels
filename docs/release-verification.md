@@ -19,7 +19,7 @@ There are no path filters that can omit cross-application checks.
 
 Failed browser tests retain traces, screenshots and an HTML report as Actions
 artifacts. Browser tests use one worker and no retries, so flaky retries cannot
-silently make a release green. The separate VBT workflows are outside this scope.
+silently make a release green.
 
 ## Database verification
 

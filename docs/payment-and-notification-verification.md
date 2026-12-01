@@ -1,7 +1,7 @@
 # Payment and notification verification
 
-Reviewed 17 November 2026. This change applies to the Flyngo backend/frontend,
-not the separate VBT application. It does not move money, send messages to real
+Reviewed 17 November 2026. This change applies to the Flyngo backend/frontend.
+It does not move money, send messages to real
 customers, alter historical payments or require a database migration.
 
 ## Payment method inventory and enabled behavior
